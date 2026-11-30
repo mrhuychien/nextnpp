@@ -14,14 +14,14 @@ no_cache = 1  # SPA shell, no server-side caching
 def get_context(context: dict) -> dict:
     """Inject server-side context into the SPA shell template.
 
-    Redirects unauthenticated users to /login, then exposes the
+    Redirects unauthenticated users to /npp-login (→ /login), then exposes the
     user's linked Customer (and its display name) so the SPA can
     render the welcome banner without an extra round-trip.
     """
     if frappe.session.user == "Guest":
-        frappe.local.flags.redirect_location = (
-            f"/login?redirect-to=/npp{frappe.local.request.full_path[len('/npp'):]}"
-        )
+        # /npp-login: máy có khoá link/QR đã lưu → tự đăng nhập lại (giữ phiên); không có
+        # khoá → trang đó chuyển tiếp sang /login?redirect-to=/npp như trước.
+        frappe.local.flags.redirect_location = "/npp-login"
         raise frappe.Redirect
 
     user_doc = frappe.db.get_value(

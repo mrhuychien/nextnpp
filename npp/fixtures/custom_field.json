@@ -126,6 +126,21 @@
  },
  {
   "doctype": "Custom Field",
+  "name": "User-custom_portal_login_hash",
+  "dt": "User",
+  "fieldname": "custom_portal_login_hash",
+  "label": "Portal login hash",
+  "fieldtype": "Data",
+  "insert_after": "custom_customer",
+  "hidden": 1,
+  "read_only": 1,
+  "no_copy": 1,
+  "search_index": 1,
+  "description": "SHA-256 của khoá đăng nhập bằng link/QR (portal). Không sửa tay.",
+  "module": "NPP Portal"
+ },
+ {
+  "doctype": "Custom Field",
   "name": "Customer-custom_monthly_target",
   "dt": "Customer",
   "fieldname": "custom_monthly_target",

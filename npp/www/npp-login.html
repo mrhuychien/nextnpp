@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Đăng nhập NPP Portal</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; color:#0f172a;
+    background:linear-gradient(135deg,#eef2ff 0%,#f8fafc 60%,#fff0e6 100%); padding:1rem; }
+  .card { background:#fff; border:1px solid #e2e8f0; border-radius:20px; box-shadow:0 12px 32px rgba(15,23,42,.10);
+    padding:1.5rem; width:100%; max-width:380px; text-align:center; }
+  h1 { font-size:1.1rem; margin:.25rem 0 1rem; }
+  .spin { width:42px; height:42px; border:3px solid #e2e8f0; border-top-color:#3b82f6; border-radius:50%;
+    margin:1rem auto; animation:s .9s linear infinite; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .btn { display:block; width:100%; padding:.85rem; border:none; border-radius:12px; font-weight:700; font-size:1rem;
+    background:linear-gradient(135deg,#3b82f6,#2563eb); color:#fff; text-decoration:none; cursor:pointer; margin-top:.6rem; }
+  .btn.ghost { background:#f1f5f9; color:#0f172a; }
+  .muted { color:#64748b; font-size:.88rem; line-height:1.5; }
+  .err { color:#b91c1c; font-weight:600; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔐 Đăng nhập</h1>
+    <div id="box"><div class="spin"></div><div class="muted">Đang đăng nhập…</div></div>
+  </div>
+<script>
+// Đăng nhập bằng LINK / QR + giữ phiên (xem npp/api/auth.py).
+//   /npp-login#k=<khoá>  → lưu khoá vào máy rồi đăng nhập.
+//   /npp-login           → (phiên hết hạn, /npp đưa về đây) đăng nhập lại bằng khoá đã lưu.
+(function () {
+  var STORE = 'npp_login_key', HOME = '/npp', METHOD = 'npp.api.auth.login_with_key';
+  var LOOP = 'npp_login_loop';
+  var box = document.getElementById('box');
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
+  function ls(fn) { try { return fn(window.localStorage); } catch (e) { return null; } }
+  function show(msg, isErr, retry) {
+    box.innerHTML =
+      '<p class="' + (isErr ? 'err' : 'muted') + '">' + esc(msg) + '</p>' +
+      (retry ? '<button class="btn" id="retry" type="button">Thử lại</button>' : '') +
+      '<a class="btn ghost" href="/login?redirect-to=' + encodeURIComponent(HOME) + '">Đăng nhập bằng mật khẩu</a>';
+    if (retry) document.getElementById('retry').onclick = function () { location.reload(); };
+  }
+
+  // Hash: "#k=<khoá>" (link/QR) — hoặc "#/duong-dan" (route của SPA cần quay lại sau đăng nhập).
+  var hash = (location.hash || '').replace(/^#/, '');
+  var fromLink = null, back = '';
+  if (hash.indexOf('k=') === 0) fromLink = decodeURIComponent(hash.slice(2).split('&')[0]);
+  else if (hash.charAt(0) === '/') back = '#' + hash;
+  // Xoá khoá khỏi thanh địa chỉ / lịch sử trình duyệt.
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+
+  if (fromLink) ls(function (s) { s.setItem(STORE, fromLink); });
+  var key = fromLink || ls(function (s) { return s.getItem(STORE); });
+  if (!key) {
+    // Máy không có khoá link/QR → tài khoản đăng nhập bằng mật khẩu như trước giờ.
+    location.replace('/login?redirect-to=' + encodeURIComponent(HOME));
+    return;
+  }
+
+  // Chống vòng lặp /npp ⇄ /npp-login khi trình duyệt chặn cookie (vd trình duyệt trong app).
+  var now = Date.now(), loop = { n: 0, t: now };
+  try { loop = JSON.parse(sessionStorage.getItem(LOOP)) || loop; } catch (e) {}
+  if (now - loop.t > 20000) loop = { n: 0, t: now };
+  loop.n += 1;
+  try { sessionStorage.setItem(LOOP, JSON.stringify(loop)); } catch (e) {}
+  if (!fromLink && loop.n > 3) {
+    show('Không giữ được phiên đăng nhập — trình duyệt đang chặn cookie. Hãy mở link bằng Chrome hoặc Safari.', true, true);
+    try { sessionStorage.removeItem(LOOP); } catch (e) {}
+    return;
+  }
+
+  var INFO = METHOD.replace(/login_with_key$/, 'session_info');
+  function post(csrf) {
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (csrf) headers['X-Frappe-CSRF-Token'] = csrf;
+    return fetch('/api/method/' + METHOD, {
+      method: 'POST', headers: headers, credentials: 'include', body: JSON.stringify({ key: key })
+    }).then(function (r) {
+      if (r.ok) { location.replace(HOME + back); return; }
+      if (r.status === 401 || r.status === 403) {
+        ls(function (s) { s.removeItem(STORE); });
+        show('Liên kết đăng nhập đã hết hiệu lực hoặc tài khoản bị khoá. Vui lòng liên hệ để được cấp link mới.', true, false);
+      } else if (r.status === 429) {
+        show('Thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.', true, true);
+      } else {
+        show('Máy chủ đang bận (lỗi ' + r.status + '). Vui lòng thử lại.', true, true);
+      }
+    });
+  }
+
+  // Bước 1: máy này đã có phiên chưa? (phiên sẵn có → POST phải kèm CSRF token)
+  fetch('/api/method/' + INFO, { credentials: 'include', headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .then(function (j) {
+      var info = (j && j.message) || {};
+      // Đang đăng nhập sẵn và không mở link mới → vào thẳng, khỏi đăng nhập lại.
+      if (info.user && info.user !== 'Guest' && !fromLink) { location.replace(HOME + back); return; }
+      return post(info.csrf_token);
+    })
+    .catch(function () { show('Lỗi kết nối — kiểm tra mạng rồi thử lại.', true, true); });
+})();
+</script>
+</body>
+</html>

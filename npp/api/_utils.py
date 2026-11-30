@@ -10,9 +10,9 @@ from frappe import _
 MANAGER_ROLES = {"Sales Manager", "Accounts Manager", "System Manager"}
 
 
-def is_manager() -> bool:
-    """User hiện tại có quyền quản lý (xem toàn bộ NPP) hay không."""
-    return bool(MANAGER_ROLES & set(frappe.get_roles()))
+def is_manager(user: str | None = None) -> bool:
+    """`user` (mặc định: user hiện tại) có quyền quản lý (xem toàn bộ NPP) hay không."""
+    return bool(MANAGER_ROLES & set(frappe.get_roles(user or frappe.session.user)))
 
 
 def require_customer(customer: str | None = None) -> str:
