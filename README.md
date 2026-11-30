@@ -17,11 +17,31 @@ bench restart
 https://<your-site>/npp
 ```
 
+## Tài khoản NPP: đăng nhập bằng link / QR
+
+Quản lý kênh (role `Sales Manager` / `Accounts Manager` / `System Manager`) vào `/npp#/ql-tk`:
+
+- **Tạo tài khoản cho NPP có sẵn** (Customer nhóm `NPP`) hoặc **Tạo NPP mới** (tạo Customer +
+  tài khoản một bước). Mỗi tài khoản có link `https://<site>/npp-login#k=<khoá>` và mã QR.
+- NPP mở link / quét QR là vào thẳng `/npp`, không mật khẩu. Máy đã mở link **tự giữ đăng
+  nhập**: phiên hết hạn thì `/npp` tự đăng nhập lại bằng khoá đã lưu.
+- Tài khoản NPP đang dùng mật khẩu vẫn chạy như cũ; có thể bấm "Link / QR" để cấp thêm link.
+- "Cấp lại link" vô hiệu link cũ + đăng xuất mọi thiết bị; "Khoá" đăng xuất ngay; "Gán NPP"
+  chuyển tài khoản sang NPP khác.
+- Link chỉ dùng được cho tài khoản portal (Website User, không role quản lý, đã gán NPP).
+- **Role của tài khoản mới**: `/npp` đọc Item / Sales Invoice bằng quyền role, nên tài khoản mới
+  được cấp **đúng bộ role phổ biến nhất của các tài khoản NPP đang chạy** (không bao giờ gồm role
+  quản lý, role vào Desk, `Sales Staff`). Muốn chỉ định: `site_config.json` →
+  `"npp_account_roles": ["NPP", "Customer"]`. Form tạo hiện trước role sẽ cấp.
+
+Cơ chế dùng chung với app [cusnext](https://github.com/mrhuychien/cusnext) (portal mọi kênh):
+cùng field `User.custom_portal_login_hash`, chạy chung site được.
+
 ## Tech stack
 
 - **Backend**: Frappe Framework v16, ERPNext v16
 - **Frontend**: Vanilla JS + ES Modules (no build step)
-- **Auth**: Frappe session, `User.customer` mapping
+- **Auth**: Frappe session (mật khẩu hoặc link/QR), `User.custom_customer` mapping
 - **Routing**: Hash-based SPA router (`/npp#/dat-hang`, `/npp#/don-hang/:name`, ...)
 
 ## Cấu trúc app

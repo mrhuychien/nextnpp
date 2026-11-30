@@ -1108,3 +1108,35 @@ img.npp-zoomable { cursor: zoom-in; }
     .npp-pay-progtable td > div, .npp-pay-pc { text-align: right; }
     .npp-pay-progtable td::before { flex: none; margin-right: auto; padding-right: .75rem; }   /* nhãn trái không bị bóp xuống 2 dòng */
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Tài khoản NPP (#/ql-tk) — link / QR đăng nhập (port từ cusnext)
+   ═══════════════════════════════════════════════════════════════════════ */
+.npp-w-full { width: 100%; }
+.npp-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.npp-btn-primary:disabled, .npp-cn-btn:disabled { opacity: .5; cursor: default; }
+.npp-form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 480px) { .npp-form-2 { grid-template-columns: 1fr; } }
+.npp-check { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .9rem; cursor: pointer; }
+.npp-check input { width: 18px; height: 18px; }
+.npp-callout { background: var(--npp-surface-2); border: 1px solid var(--npp-border);
+    border-left: 4px solid var(--npp-warning); border-radius: 10px; padding: 10px 12px;
+    font-size: .85rem; line-height: 1.5; color: var(--npp-text); }
+/* iOS phóng to trang khi focus ô nhập < 16px */
+.npp-modal-content input.npp-cn-input, .npp-modal-content select.npp-cn-input { font-size: 16px; }
+.npp-acc-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: .5rem; }
+.npp-acc-row.npp-acc-off { opacity: .7; }
+.npp-acc-main { min-width: 0; flex: 1 1 220px; }
+.npp-acc-main .npp-badge { margin-left: 4px; }
+.npp-acc-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.npp-acc-acts .npp-cn-btn { padding: .45rem .7rem; font-size: .8rem; }
+.npp-qr-box { display: flex; justify-content: center; margin: 12px auto; padding: 10px; background: #fff;
+    border: 1px solid var(--npp-border); border-radius: 14px; width: max-content; max-width: 100%; }
+.npp-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.npp-pick-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+    text-align: left; padding: 10px 12px; border: 1px solid var(--npp-border); border-radius: 10px;
+    background: var(--npp-surface); color: var(--npp-text); cursor: pointer; }
+.npp-pick-row:hover { border-color: var(--npp-season-1); }
+.npp-pick-row > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.npp-pick-meta { display: flex; gap: 4px; flex-shrink: 0; }

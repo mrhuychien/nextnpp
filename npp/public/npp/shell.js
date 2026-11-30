@@ -48,6 +48,7 @@ const VIEW_MODULES = {
     '/ql-ds'      : () => import(withV('./views/quan-ly-doanhso.js')),
     '/ql-km'      : () => import(withV('./views/quan-ly-khuyenmai.js')),
     '/ql-bot'     : () => import(withV('./views/quan-ly-bot.js')),
+    '/ql-tk'      : () => import(withV('./views/quan-ly-taikhoan.js')),
 };
 
 async function renderRoute(routeKey, ctx) {
@@ -83,6 +84,7 @@ router.add('/ql-tet',                  ({ query }) => { highlightActiveRoute('/q
 router.add('/ql-ds',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-ds',      { query }); });
 router.add('/ql-km',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-km',      { query }); });
 router.add('/ql-bot',                  ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-bot',     { query }); });
+router.add('/ql-tk',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-tk',      { query }); });
 
 // ─── 7. Header title sync ──────────────────────────────────────────────
 const TITLES = {
@@ -102,6 +104,7 @@ const TITLES = {
     '/ql-ds'      : 'Doanh số tháng',
     '/ql-km'      : 'Khuyến mại',
     '/ql-bot'     : 'Hàng bột',
+    '/ql-tk'      : 'Tài khoản NPP',
 };
 
 router.setBeforeNavigate(({ path }) => {
@@ -167,6 +170,12 @@ if (window.NPP_CONTEXT?.isManager) {
     btn.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
     document.addEventListener('click', (e) => { if (!menu.hidden && e.target !== btn && !menu.contains(e.target)) menu.hidden = true; });
     menu.querySelector('#npp-acct-logout').addEventListener('click', () => {
+        // Tài khoản đăng nhập bằng link/QR: xoá khoá "giữ phiên" trên máy — không xoá thì
+        // /npp-login sẽ tự đăng nhập lại ngay sau khi đăng xuất.
+        let hasKey = false;
+        try { hasKey = !!localStorage.getItem('npp_login_key'); } catch (e) { /* storage bị chặn */ }
+        if (hasKey && !confirm('Đăng xuất khỏi máy này? Lần sau cần mở lại link hoặc quét lại mã QR để vào.')) return;
+        try { localStorage.removeItem('npp_login_key'); } catch (e) { /* storage bị chặn */ }
         try {
             if (window.frappe?.call) { window.frappe.call({ method: 'logout', callback: () => { location.href = '/login'; } }); return; }
         } catch (e) { /* ignore */ }

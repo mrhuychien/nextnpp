@@ -258,3 +258,28 @@ fetch('/api/method/npp.api.promo.delete_payout?participation=<lượt>&payout_ro
 frappe.call('npp.api.promo_admin.payout_progress', { customer: '<NPP>' }).then(r => console.log(r.message.totals, r.message.rows.length))
 // Kỳ vọng (quản lý kênh / kế toán): chỉ lượt của NPP đó; bỏ customer → mọi NPP (rows có distributor_name)
 ```
+
+---
+
+## Tài khoản NPP — link / QR (`#/ql-tk`, `/npp-login`)
+
+Trước khi lên site: `python3 -B tests/auth_check.py` (luồng quyền + đăng nhập, không cần bench).
+Trên site thật, sau `migrate → build → restart`:
+
+- [ ] `frappe.get_meta("User").has_field("custom_portal_login_hash")` = True.
+- [ ] **Không hồi quy**: tài khoản NPP đang dùng mật khẩu, chưa đăng nhập, mở `/npp` → tới `/login`
+      như cũ → đăng nhập xong vào `/npp`.
+- [ ] Quản lý: mọi tab quản lý có mục "🔑 Tài khoản"; `#/ql-tk` liệt kê tài khoản NPP hiện có.
+- [ ] Form "Tạo tài khoản" hiện dòng "Quyền được cấp: …" — đúng bộ role các tài khoản NPP đang có.
+      Nếu báo "Chưa xác định được role" → khai `npp_account_roles` trong site_config.
+- [ ] Tạo tài khoản cho NPP có sẵn → quét QR bằng điện thoại → vào `/npp`, **đặt được 1 đơn**
+      (Đặt hàng tải được sản phẩm + giá; Đơn hàng liệt kê được) và mở được tab Khuyến mãi.
+- [ ] Desk › User tài khoản mới: Website User, `custom_customer` đúng NPP, role như dòng "Quyền được cấp".
+- [ ] "Tạo NPP mới" → Customer nhóm NPP (dù gọi API với nhóm khác), có Contact / Address chính.
+- [ ] Giữ phiên: xoá cookie `sid` → mở lại `/npp#/don-hang` → tự đăng nhập lại, về đúng trang.
+- [ ] "Cấp lại link" → link cũ báo hết hiệu lực; "Khoá" → máy NPP bị đăng xuất.
+- [ ] Bấm "Link / QR" trên tài khoản NPP cũ (mật khẩu) → cấp được link; mật khẩu cũ vẫn dùng được.
+- [ ] Không thao tác được tài khoản nội bộ: gọi `npp.api.accounts.login_link` với user quản lý → lỗi.
+- [ ] NPP thường gọi `npp.api.accounts.list_accounts` → "Chỉ quản lý kênh mới dùng được chức năng này."
+- [ ] NPP đăng nhập bằng link bấm Đăng xuất → không tự vào lại.
+
