@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, today
 
+from . import hienthi
 from ._utils import require_customer
 
 # Mirror npp/public/npp/views/_config.js — giữ đồng bộ khi đổi.
@@ -33,14 +34,22 @@ def _apply_items(si, items) -> None:
         items = frappe.parse_json(items)
 
     si.set("items", [])
+    ordered = []
     for row in items or []:
         code = (row.get("item_code") or "").strip()
         cases = cint(row.get("cases"))
         if not code or cases <= 0:
             continue
-        if not frappe.db.exists("Item", code):
+        item_group = frappe.db.get_value("Item", code, "item_group", as_dict=True)
+        if not item_group:
             frappe.throw(_("Sản phẩm không tồn tại: {0}").format(code))
+        ordered.append({"item_code": code, "item_group": item_group.item_group})
         si.append("items", {"item_code": code, "qty": cases, "uom": "Thùng"})
+
+    # Sản phẩm đang bị ẨN với NPP này (hienthi.py) → chặn ở server, không chỉ ẩn trên form.
+    hidden = hienthi.hidden_codes(si.customer, ordered)
+    if hidden:
+        frappe.throw(_("Sản phẩm không áp dụng cho NPP này: {0}").format(", ".join(sorted(hidden))))
 
     if not si.get("items"):
         frappe.throw(_("Đơn hàng trống — số lượng phải lớn hơn 0."))

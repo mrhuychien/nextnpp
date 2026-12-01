@@ -20,11 +20,30 @@ let itemsCache = {};  // item_code → item doc
 let pricesCache = {}; // item_code → rate
 let containerEl = null;
 let editingOrder = null;   // tên SI đang sửa (null = tạo đơn mới)
+let HIDDEN = new Set();     // mã đang bị ẨN với NPP này (quản lý cài ở #/ql-ht) — không hiện, không đặt được
+
+// Mã của 1 tab sau khi bỏ mã bị ẩn; tab hết mã thì không hiện.
+const codesOf = (tabKey) => ITEM_GROUPS[tabKey].items.filter((c) => !HIDDEN.has(c));
+const visibleTabs = () => Object.keys(ITEM_GROUPS).filter((k) => codesOf(k).length);
+
+// Hỏi server mã nào đang ẩn với NPP này. Tải MỚI mỗi lần mở form (cài đặt có hiệu lực ngay).
+// Lỗi / site chưa có chức năng → coi như không ẩn gì: form vẫn chạy, server vẫn chặn khi tạo đơn.
+async function loadHidden() {
+    try {
+        const all = [...new Set(Object.values(ITEM_GROUPS).flatMap((g) => g.items))];
+        HIDDEN = new Set(await api.call('npp.api.hienthi.hidden_for_me', { codes: JSON.stringify(all) }) || []);
+    } catch (e) {
+        HIDDEN = new Set();
+    }
+}
 let editNote = '';         // ghi chú prefill khi sửa
 
 export async function render({ container, query }) {
     await loadConfig();   // nạp _config.js (versioned) trước khi dùng
     containerEl = container;
+    await loadHidden();
+    // Bỏ khỏi giỏ những mã vừa bị ẩn (giỏ sống qua các lần đổi trang).
+    Object.keys(QTY).forEach((c) => { if (HIDDEN.has(c)) delete QTY[c]; });
 
     // Edit-mode: /dat-hang?edit=<tên SI nháp> — prefill số lượng để cập nhật.
     const editName = (query && query.edit) || null;
@@ -40,15 +59,24 @@ export async function render({ container, query }) {
         Object.keys(QTY).forEach((k) => delete QTY[k]);
     }
 
+    const tabs = visibleTabs();
+    if (!tabs.length) {
+        container.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">📭</div>
+            <div class="npp-empty-title">Chưa có sản phẩm</div>
+            <div class="npp-text-sm">Hiện chưa có sản phẩm nào để đặt. Vui lòng liên hệ quản lý kênh.</div></div>`;
+        return;
+    }
+    if (!tabs.includes(activeTab)) activeTab = tabs[0];
+
     container.innerHTML = html`
         ${editingOrder ? html`<div class="npp-card" style="margin-bottom:12px;border-left:3px solid var(--npp-season-1);">
             <i class="fas fa-pen"></i> Đang sửa đơn <strong>${escapeHtml(editingOrder)}</strong> —
             chỉnh số lượng rồi bấm <strong>Cập nhật đơn</strong>.
         </div>` : ''}
         <div class="npp-dh-tabs">
-            ${Object.entries(ITEM_GROUPS).map(([key, g]) => html`
+            ${tabs.map((key) => html`
                 <button class="npp-dh-tab ${key === activeTab ? 'npp-active' : ''}" data-tab="${key}" type="button">
-                    ${g.icon} ${g.label}
+                    ${ITEM_GROUPS[key].icon} ${ITEM_GROUPS[key].label}
                 </button>
             `).join('')}
         </div>
@@ -155,7 +183,9 @@ async function prefillFromOrder(name) {
 
     // QTY = số thùng từ các dòng đơn (đơn đặt theo uom 'Thùng').
     Object.keys(QTY).forEach((k) => delete QTY[k]);
-    lines.forEach((l) => { QTY[l.item_code] = (QTY[l.item_code] || 0) + (parseInt(l.qty, 10) || 0); });
+    lines.forEach((l) => { if (!HIDDEN.has(l.item_code)) QTY[l.item_code] = (QTY[l.item_code] || 0) + (parseInt(l.qty, 10) || 0); });
+    const dropped = [...new Set(lines.map((l) => l.item_code).filter((c) => HIDDEN.has(c)))];
+    if (dropped.length) showToast(`Sản phẩm không còn bán cho quý NPP, đã bỏ khỏi đơn: ${dropped.join(', ')}`, 'warning', 6000);
     editNote = doc[SI_FIELDS.note_npp] || '';
 }
 
@@ -163,7 +193,7 @@ async function loadGroup(tabKey) {
     const grid = document.getElementById('npp-dh-grid');
     grid.innerHTML = '<div class="npp-skeleton" style="height:300px;"></div>';
 
-    const codes = ITEM_GROUPS[tabKey].items;
+    const codes = codesOf(tabKey);
     try {
         // Items
         const items = await api.list('Item', {

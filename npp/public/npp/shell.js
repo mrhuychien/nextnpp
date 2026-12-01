@@ -49,6 +49,7 @@ const VIEW_MODULES = {
     '/ql-km'      : () => import(withV('./views/quan-ly-khuyenmai.js')),
     '/ql-bot'     : () => import(withV('./views/quan-ly-bot.js')),
     '/ql-tk'      : () => import(withV('./views/quan-ly-taikhoan.js')),
+    '/ql-ht'      : () => import(withV('./views/quan-ly-hienthi.js')),
 };
 
 async function renderRoute(routeKey, ctx) {
@@ -85,6 +86,7 @@ router.add('/ql-ds',                   ({ query }) => { highlightActiveRoute('/q
 router.add('/ql-km',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-km',      { query }); });
 router.add('/ql-bot',                  ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-bot',     { query }); });
 router.add('/ql-tk',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-tk',      { query }); });
+router.add('/ql-ht',                   ({ query }) => { highlightActiveRoute('/quan-ly');    return renderRoute('/ql-ht',      { query }); });
 
 // ─── 7. Header title sync ──────────────────────────────────────────────
 const TITLES = {
@@ -105,6 +107,7 @@ const TITLES = {
     '/ql-km'      : 'Khuyến mại',
     '/ql-bot'     : 'Hàng bột',
     '/ql-tk'      : 'Tài khoản NPP',
+    '/ql-ht'      : 'Ẩn / hiện sản phẩm',
 };
 
 router.setBeforeNavigate(({ path }) => {

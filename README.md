@@ -37,6 +37,21 @@ Quản lý kênh (role `Sales Manager` / `Accounts Manager` / `System Manager`) 
 Cơ chế dùng chung với app [cusnext](https://github.com/mrhuychien/cusnext) (portal mọi kênh):
 cùng field `User.custom_portal_login_hash`, chạy chung site được.
 
+## Ẩn / hiện sản phẩm trên form đặt hàng
+
+Quản lý kênh vào `/npp#/ql-ht` (mục "🛍️ Ẩn/hiện SP" trên thanh quản lý):
+
+- Chọn **Cả kênh NPP** hoặc **1 NPP**, rồi gạt công tắc từng sản phẩm hoặc cả nhóm sản phẩm.
+  Mặc định hiện hết; cài cho 1 NPP đè cài của kênh; cài theo sản phẩm đè cài theo nhóm.
+- Có hiệu lực ngay lần NPP mở form đặt hàng kế tiếp. Ẩn là chặn thật: `orders.create_order` /
+  `update_order` từ chối mã đang ẩn.
+- Công tắc "Cả nhóm" theo **Item Group trên ERP** của từng mã (không theo tab) — mã nằm nhóm khác
+  thì tắt riêng mã đó.
+- **Dùng chung bộ luật với app [cusnext](https://github.com/mrhuychien/cusnext)** (DocType
+  `Cus Product Visibility`): ẩn cho NPP A ở đây thì `/cus` của A cũng ẩn, và ngược lại. Vì vậy chức
+  năng này **cần cusnext cài trên cùng site**; chưa cài thì màn cài đặt báo rõ và form đặt hàng
+  chạy như cũ (không ẩn gì). Qua `/npp` chỉ cài được cho kênh NPP / khách nhóm NPP.
+
 ## Tech stack
 
 - **Backend**: Frappe Framework v16, ERPNext v16

@@ -283,3 +283,22 @@ Trên site thật, sau `migrate → build → restart`:
 - [ ] NPP thường gọi `npp.api.accounts.list_accounts` → "Chỉ quản lý kênh mới dùng được chức năng này."
 - [ ] NPP đăng nhập bằng link bấm Đăng xuất → không tự vào lại.
 
+---
+
+## Ẩn / hiện sản phẩm (`#/ql-ht`)
+
+Đã chạy trên bench Frappe + ERPNext v16 thật: `tests/bench/real_check.py` (HTTP) và
+`tests/bench/real_ui.js` (trình duyệt) — cách dựng bench: `cusnext/tests/bench/README.md`.
+Trên site đang chạy, sau `migrate → build → restart` (cả npp lẫn cusnext):
+
+- [ ] `#/ql-ht` mở được, mặc định "Cả kênh NPP", mọi công tắc bật. Nếu báo "Chưa dùng được trên
+      site này" → cài cusnext + migrate.
+- [ ] Tắt 1 mã cho cả kênh → một NPP bất kỳ bấm lại tab Đặt hàng (không tải lại trang) không còn mã đó.
+- [ ] Tắt "Cả nhóm: Hàng Tết" → NPP mất tab Hàng Tết. Còn sót mã nào trong tab = mã đó thuộc
+      Item Group khác trên ERP → tắt riêng.
+- [ ] "Chọn 1 NPP…" → bật lại 1 mã đang ẩn theo kênh → chỉ NPP đó thấy mã ấy.
+- [ ] NPP có đơn NHÁP chứa mã vừa bị ẩn → mở Sửa đơn: mã bị bỏ khỏi giỏ kèm thông báo.
+- [ ] NPP gọi thẳng `npp.api.orders.create_order` với mã bị ẩn → "Sản phẩm không áp dụng cho NPP này".
+- [ ] Cùng NPP đó mở `/cus` (nếu có tài khoản) → cũng không thấy mã bị ẩn.
+- [ ] "Xoá cài đặt riêng" ở từng NPP rồi ở cả kênh → NPP thấy lại đủ sản phẩm.
+
