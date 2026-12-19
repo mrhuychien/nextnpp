@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, today
 
-from . import hienthi
+from . import hienthi, stock
 from ._utils import is_manager, require_customer, system_context
 
 # Mirror npp/public/npp/views/_config.js — giữ đồng bộ khi đổi.
@@ -175,8 +175,11 @@ def staff_items(codes, customer: str | None = None) -> dict:
     của người gọi (quản lý chỉ có role Sales Manager không đọc được Item qua frappe.client).
 
     Chưa chọn NPP: mọi mã đang bán trong `codes`. Đã chọn NPP: bỏ mã đang ẩn với NPP đó.
-    Returns: {"items": [{item_code, item_name, image, item_group, per_case, case_volume}]}
-             per_case = số hộp / thùng (Item.custom_quycach); case_volume = m³ / thùng.
+    Kèm TỒN KHO để màn hình báo mã thiếu hàng (api/stock.py).
+    Returns: {"items": [{item_code, item_name, image, item_group, per_case, case_volume, stock_cases}],
+              "stock_warehouses": [tên các kho được cộng tồn]}
+             per_case = số hộp / thùng (Item.custom_quycach); case_volume = m³ / thùng;
+             stock_cases = tồn quy ra THÙNG (theo hệ số quy đổi ĐVT của Item), None nếu không quản lý tồn.
     """
     _guard_manager()
     if customer:
@@ -184,8 +187,9 @@ def staff_items(codes, customer: str | None = None) -> dict:
     if isinstance(codes, str):
         codes = frappe.parse_json(codes)
     codes = list(dict.fromkeys(str(c).strip() for c in (codes or []) if c))[:500]
+    scope = {"stock_warehouses": stock.warehouses(COMPANY)}
     if not codes:
-        return {"items": []}
+        return {"items": [], **scope}
     meta = frappe.get_meta("Item")
     # Field của hệ thống chính — có thì dùng (site chưa có → quy cách 1, thể tích 0).
     soft = [f for f in ("custom_quycach", "custom_thể_tích") if meta.has_field(f)]
@@ -194,13 +198,35 @@ def staff_items(codes, customer: str | None = None) -> dict:
     if customer:
         hidden = hienthi.hidden_codes(customer, rows)
         rows = [r for r in rows if r["name"] not in hidden]
+    names = [r["name"] for r in rows]
+    on_hand = stock.stock_map(names, COMPANY)                 # tồn theo ĐVT kho
+    case_cf = _case_factors(names)                            # 1 thùng = bao nhiêu ĐVT kho
     out = []
     for r in rows:
         per_case = cint(r.get("custom_quycach")) or 1
+        cf = case_cf.get(r["name"]) or per_case
         out.append({"item_code": r["name"], "item_name": r["item_name"] or r["name"], "image": r.get("image"),
                     "item_group": r.get("item_group") or "", "per_case": per_case,
-                    "case_volume": (r.get("custom_thể_tích") or 0) * per_case / 1_000_000})
-    return {"items": out}
+                    "case_volume": (r.get("custom_thể_tích") or 0) * per_case / 1_000_000,
+                    "stock_cases": (on_hand[r["name"]] / cf) if r["name"] in on_hand else None})
+    return {"items": out, **scope}
+
+
+def _case_factors(item_codes) -> dict:
+    """{item_code: số ĐVT kho trong 1 Thùng} theo bảng quy đổi ĐVT của Item (ĐVT kho là Thùng → 1).
+    Mã chưa khai quy đổi Thùng không có key (người gọi dùng quy cách thay)."""
+    codes = list(item_codes or [])
+    if not codes:
+        return {}
+    out = {r["name"]: 1.0 for r in frappe.get_all(
+        "Item", filters={"name": ["in", codes], "stock_uom": "Thùng"}, fields=["name"])}
+    for r in frappe.get_all("UOM Conversion Detail",
+                            filters={"parenttype": "Item", "parent": ["in", codes], "uom": "Thùng"},
+                            fields=["parent", "conversion_factor"]):
+        if r["conversion_factor"] and r["parent"] not in out:
+            out[r["parent"]] = float(r["conversion_factor"])
+    return out
+
 
 
 @frappe.whitelist(methods=["POST"])
@@ -212,7 +238,8 @@ def staff_save_order(customer: str, items, note: str | None = None, invoice: str
 
     Args:
         items: JSON list {"item_code", "cases"} — thay toàn bộ dòng hàng.
-    Returns: {"name", "customer", "customer_name", "replaced": <tên đơn cũ bị thay> | None}
+    Returns: {"name", "customer", "customer_name", "replaced": <tên đơn cũ bị thay> | None,
+              "short": [dòng vượt tồn kho lúc lưu — xem _shortages]}
     """
     _guard_manager()
     customer = _staff_npp(customer)
@@ -232,7 +259,29 @@ def staff_save_order(customer: str, items, note: str | None = None, invoice: str
             replaced = old.name
             with system_context():
                 frappe.delete_doc("Sales Invoice", old.name, ignore_permissions=True)
-    return {"name": si.name, "customer": si.customer, "customer_name": si.customer_name, "replaced": replaced}
+    return {"name": si.name, "customer": si.customer, "customer_name": si.customer_name,
+            "replaced": replaced, "short": _shortages(si)}
+
+
+def _shortages(si) -> list[dict]:
+    """Dòng của đơn VƯỢT tồn kho tại lúc lưu (chỉ báo, không chặn) — tính theo thùng.
+
+    Returns: [{item_code, item_name, uom, qty, stock, short}]  stock = tồn quy ra thùng, làm tròn xuống.
+    """
+    need: dict = {}
+    for d in si.items:
+        n = need.setdefault(d.item_code, {"item_name": d.item_name, "uom": d.uom, "qty": 0.0,
+                                          "stock_qty": 0.0, "cf": float(d.conversion_factor or 1) or 1.0})
+        n["qty"] += float(d.qty or 0)
+        n["stock_qty"] += float(d.stock_qty or 0)
+    on_hand = stock.stock_map(list(need), si.company)
+    out = []
+    for code, n in need.items():
+        if code in on_hand and n["stock_qty"] > on_hand[code] + 1e-6:
+            have = int((on_hand[code] + 1e-6) // n["cf"])
+            out.append({"item_code": code, "item_name": n["item_name"], "uom": n["uom"],
+                        "qty": n["qty"], "stock": have, "short": n["qty"] - have})
+    return out
 
 
 @frappe.whitelist()

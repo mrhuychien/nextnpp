@@ -316,4 +316,9 @@ Trên site đang chạy, sau `build → restart`:
 - [ ] Giỏ có mã đang ẩn với NPP được chọn → mã đó rời giỏ, có thông báo.
 - [ ] "Sửa đơn" → đổi số lượng, giữ NPP → cùng số đơn. Đổi sang NPP khác → đơn mới, đơn cũ biến mất.
 - [ ] NPP thường gọi `npp.api.orders.staff_save_order` → "Chỉ quản lý kênh mới dùng được chức năng này."
+- [ ] **Tồn kho**: dòng "Tồn kho tính theo: …" liệt kê đúng các kho mong muốn (không đúng → khai
+      `npp_stock_warehouses`, restart). Chọn 3 mã, so "Tồn N thùng" trên thẻ với báo cáo tồn kho ERP
+      (tồn ĐVT kho ÷ hệ số Thùng, làm tròn xuống).
+- [ ] Đặt 1 mã vượt tồn → thẻ viền đỏ "thiếu N", khối "Thiếu hàng so với tồn kho" liệt kê mã đó, bảng xác
+      nhận có cột Tồn kho; vẫn tạo được đơn và hộp thoại sau khi tạo báo lại mã thiếu.
 

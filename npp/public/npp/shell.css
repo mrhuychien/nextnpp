@@ -1172,12 +1172,23 @@ img.npp-zoomable { cursor: zoom-in; }
 .npp-chip:hover { border-color: var(--npp-season-1); }
 
 /* Làm đơn (#/ql-ld): thẻ "Gán đơn cho NPP" */
-.npp-ld-customer { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+.npp-ld-customer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
     border-left: 4px solid var(--npp-warning); }
 .npp-ld-customer.npp-ld-picked { border-left-color: var(--npp-success); }
-.npp-ld-who { min-width: 0; flex: 1; }
+.npp-ld-who { min-width: 0; flex: 1 1 200px; }   /* màn hẹp: nút Chọn NPP xuống dòng, chữ không bị bóp */
 .npp-ld-who .npp-font-bold { overflow-wrap: anywhere; }
 .npp-ld-pick { flex: none; width: auto; white-space: nowrap; }
 .npp-btn-primary.npp-ld-pick { padding: .6rem 1rem; }
 .npp-ld-warn { color: var(--npp-warning); font-weight: 700; }
 
+/* Làm đơn: tồn kho + mã thiếu hàng (màu NGỮ NGHĨA, không dùng màu mùa) */
+.npp-ld-stocknote { font-size: .75rem; color: var(--npp-text-3); margin-top: 8px; }
+.npp-ld-stock { font-size: .72rem; font-weight: 600; color: var(--npp-text-3); min-height: 1em; }
+.npp-ld-stock.npp-ld-out { color: var(--npp-danger); }
+.npp-ld-stock.npp-ld-short { color: var(--npp-danger); font-weight: 800; }
+.npp-product-card.npp-ld-card-short { border-color: var(--npp-danger); box-shadow: 0 0 0 1px var(--npp-danger) inset; }
+.npp-ld-shortbox { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid var(--npp-danger);
+    border-radius: 10px; padding: 10px 12px; color: #7f1d1d; font-size: .85rem; line-height: 1.5; }
+.npp-ld-shortbox ul { margin: 6px 0 0; padding-left: 18px; }
+.npp-ld-shortbox .npp-text-muted { color: #b91c1c; opacity: .75; }
+#npp-ld-shortlist:empty, #npp-ld-review-short:empty { display: none; }

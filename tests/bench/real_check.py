@@ -161,6 +161,9 @@ def main():
     st, cat = ql.must(O + "staff_items", codes=CODES)
     ok(st == 200 and {i["item_code"]: i["per_case"] for i in cat["items"]} == {"BXSD": 24, "LX": 30, "H15": 1, "KNPQ": 10, "TVV": 12} and no_money(cat),
        "staff_items chưa chọn NPP: 5 mã + quy cách, KHÔNG có giá")
+    stock = {i["item_code"]: i["stock_cases"] for i in cat["items"]} if st == 200 else {}
+    ok(stock == {"BXSD": 174 / 24, "LX": 2.0, "H15": 0.0, "KNPQ": 0.5, "TVV": 20.0} and "Finished Goods - HG" in cat.get("stock_warehouses", []),
+       f"staff_items kèm tồn kho quy ra thùng + danh sách kho được cộng: {stock}")
     for m, kw in (("staff_items", {"codes": CODES}), ("staff_get_order", {"name": "x"}), ("staff_delete_order", {"invoice": "x"}),
                   ("staff_save_order", {"customer": NPP, "items": [{"item_code": "LX", "cases": 1}]})):
         st, r = npp.call(O + m, **kw)
@@ -176,6 +179,13 @@ def main():
     ok(st != 200 and "không áp dụng" in (r.get("msg") or ""), f"gán đơn có mã bị ẩn → {st}")
     st, sv = ql.must(O + "staff_save_order", customer=NPP, items=[{"item_code": "BXSD", "cases": 2}], note="NPP gọi điện")
     ok(st == 200 and sv["customer"] == NPP and sv["replaced"] is None and no_money(sv), f"làm đơn gán cho NPP: {sv}")
+    ok(st == 200 and sv["short"] == [], "đặt 2 thùng BXSD (tồn 7) → không báo thiếu")
+    st, sh = ql.must(O + "staff_save_order", customer=NPP, note="vượt tồn",
+                     items=[{"item_code": "BXSD", "cases": 8}, {"item_code": "LX", "cases": 2}, {"item_code": "KNPQ", "cases": 1}])
+    short = {r["item_code"]: (r["qty"], r["stock"], r["short"]) for r in sh["short"]} if st == 200 else None
+    ok(short == {"BXSD": (8.0, 7, 1.0), "KNPQ": (1.0, 0, 1.0)}, f"đặt vượt tồn VẪN lưu được, server báo đúng mã thiếu (LX đủ 2/2 không báo): {short}")
+    if st == 200:
+        st, r = ql.must(O + "staff_delete_order", invoice=sh["name"])
     made = sv["name"] if st == 200 else None
     if made:
         st, mine = npp.must("frappe.client.get", doctype="Sales Invoice", name=made)

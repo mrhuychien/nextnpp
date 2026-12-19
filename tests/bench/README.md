@@ -1,7 +1,7 @@
 # Thử npp trên bench Frappe + ERPNext v16 THẬT
 
 Dùng chung bench và dữ liệu mẫu với cusnext — cách dựng: `cusnext/tests/bench/README.md`
-(seed + `reset.sh` ở đó). npp cần thêm trên site thử:
+(seed + `reset.sh` ở đó; seed của cusnext tự tạo 2 thứ dưới đây khi site có cài npp). npp cần trên site thử:
 
 - Field `Item.custom_quycach` (Int) — trên site thật do ERP chính quản lý, không nằm trong fixtures npp.
 - User `npp-test@example.com` / `Npp@123456xyz`, `custom_customer = "NPP Hải Dương"`, có role đọc được
@@ -15,4 +15,6 @@ env/bin/python <nextnpp>/tests/bench/real_check.py     # ~50 bước HTTP: tài 
 node <nextnpp>/tests/bench/real_ui.js                  # trình duyệt: quản lý gạt công tắc → form của NPP
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_lamdon.js           # trình duyệt: quản lý làm đơn → gán NPP → sửa / đổi NPP / xoá
+<cusnext>/tests/bench/reset.sh <db_name>
+node <nextnpp>/tests/bench/real_ui_tonkho.js           # trình duyệt: tồn kho trên thẻ, đặt vượt tồn → báo thiếu hàng
 ```

@@ -43,7 +43,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   const rowCodes = await m.locator('#npp-review-table tbody tr').evaluateAll((els) => els.map((e) => e.dataset.code));
   ok(JSON.stringify(rowCodes) === JSON.stringify(['BXSD']), 'mã đang ẩn với NPP vừa chọn tự rời giỏ: còn ' + rowCodes);
   const heads = (await m.locator('#npp-review-table thead th').allTextContents()).map((t) => t.trim());
-  ok(JSON.stringify(heads) === JSON.stringify(['Sản phẩm', 'SL thùng']) && !HAS_MONEY.test(await m.textContent('.npp-modal-content')), 'bảng xác nhận chỉ có Sản phẩm + SL thùng, không tiền');
+  ok(JSON.stringify(heads) === JSON.stringify(['Sản phẩm', 'Tồn kho', 'SL thùng']) && !HAS_MONEY.test(await m.textContent('.npp-modal-content')), 'bảng xác nhận: Sản phẩm + Tồn kho + SL thùng, không có tiền');
   await m.fill('#npp-dh-note', 'NPP gọi điện'); await m.click('#npp-dh-confirm');
   await m.waitForSelector('#npp-ld-copy', { timeout: 20000 });
   const msg1 = await m.textContent('.npp-zalo-msg');

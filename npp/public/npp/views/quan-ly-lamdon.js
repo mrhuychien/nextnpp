@@ -2,6 +2,8 @@
 // thùng, bàn phím số, xác nhận), thêm phần chọn NPP và KHÔNG hiện đơn giá / tiền.
 // Chọn hàng trước hay chọn NPP trước đều được. Chọn NPP xong thì mã đang bị ẩn với NPP đó
 // (#/ql-ht) tự rời khỏi form và giỏ. Giá do ERPNext áp khi lưu đơn.
+// TỒN KHO: mỗi thẻ ghi số tồn (quy ra thùng); mã hết hàng / đặt vượt tồn được đánh dấu và liệt kê ở
+// khối "Thiếu hàng so với tồn kho" — CHỈ BÁO, không chặn lên đơn (npp/api/stock.py).
 // Server: npp.api.orders.staff_items / staff_save_order / staff_get_order / staff_delete_order
 // (role quản lý; không dùng frappe.client nên không phụ thuộc quyền DocType của người làm đơn).
 // (Bản npp của cusnext/public/cus/views/lam-don.js.)
@@ -30,6 +32,7 @@ let editing = null;      // tên đơn nháp đang sửa
 let editCustomer = null; // NPP của đơn đang sửa (để báo khi đổi NPP)
 let note = '';
 let containerEl = null;
+let stockWarehouses = [];  // các kho được cộng tồn (server trả) — ghi rõ trên form
 
 function navBar(active) {
     const items = [['#/quan-ly', 'ov', '📊 Tổng quan'], ['#/ql-sp', 'sp', '📦 Sản phẩm'], ['#/ql-npp', 'npp', '🔍 Chi tiết NPP'],
@@ -48,6 +51,56 @@ const perCase = (it) => it.per_case || 1;
 const caseVolume = (it) => it.case_volume || 0;
 /** "24 hộp / thùng" — quy cách thay cho dòng giá của form đặt hàng. */
 const packLabel = (it) => `${formatNumber(perCase(it))} hộp / thùng`;
+
+// ─── Tồn kho (stock_cases = tồn quy ra thùng; null = sản phẩm không quản lý tồn) ─────────────
+/** Số thùng NGUYÊN còn trong kho, hoặc null nếu không quản lý tồn. */
+const stockOf = (it) => (it.stock_cases == null ? null : Math.max(0, Math.floor(it.stock_cases + 1e-9)));
+/** Số thùng đặt VƯỢT tồn của 1 mã (0 = đủ hàng / không quản lý tồn). */
+function shortOf(code) {
+    const it = ITEMS[code];
+    const have = it ? stockOf(it) : null;
+    return have == null ? 0 : Math.max(0, (QTY[code] || 0) - have);
+}
+/** Dòng tồn kho trên thẻ / bảng: { text, cls } — cls: '' | 'npp-ld-out' (hết hàng) | 'npp-ld-short' (đặt vượt tồn). */
+function stockInfo(code) {
+    const have = stockOf(ITEMS[code]);
+    if (have == null) return { text: '', cls: '' };
+    const short = shortOf(code);
+    if (short > 0) return { text: `Tồn ${formatNumber(have)} thùng · thiếu ${formatNumber(short)}`, cls: 'npp-ld-short' };
+    if (have === 0) return { text: 'Hết hàng', cls: 'npp-ld-out' };
+    return { text: `Tồn ${formatNumber(have)} thùng`, cls: '' };
+}
+/** Các mã trong giỏ đang đặt vượt tồn: [{code, name, qty, have, short}]. */
+function shortRows() {
+    return Object.keys(QTY).filter((c) => QTY[c] && usable(c) && shortOf(c) > 0).map((c) => ({
+        code: c, name: cleanItemName(ITEMS[c].item_name || c), qty: QTY[c], have: stockOf(ITEMS[c]), short: shortOf(c) }));
+}
+/** Khối cảnh báo "Thiếu hàng so với tồn kho" ('' nếu giỏ đủ hàng). */
+function shortBlock(rows = shortRows()) {
+    if (!rows.length) return '';
+    return html`<div class="npp-ld-shortbox">
+        <div class="npp-font-bold">⚠️ Thiếu hàng so với tồn kho (${formatNumber(rows.length)} mã)</div>
+        <ul>${rows.map((r) => html`<li><strong>${escapeHtml(r.name)}</strong> <span class="npp-text-muted">${escapeHtml(r.code)}</span>
+            — đặt ${formatNumber(r.qty)}, tồn ${formatNumber(r.have)}, <strong>thiếu ${formatNumber(r.short)} thùng</strong></li>`).join('')}</ul>
+    </div>`;
+}
+/** Ghi chú phạm vi tồn kho: tồn đang cộng từ những kho nào (để số trên form đối chiếu được với ERP). */
+function stockNote() {
+    if (!Object.values(ITEMS).some((it) => it.stock_cases != null)) return '';
+    const n = stockWarehouses.length;
+    const names = n <= 3 ? stockWarehouses.join(', ') : `${stockWarehouses.slice(0, 3).join(', ')}… (${formatNumber(n)} kho)`;
+    return html`<div class="npp-ld-stocknote" id="npp-ld-stocknote" title="${escapeHtml(stockWarehouses.join(', '))}">
+        <i class="fas fa-warehouse"></i> Tồn kho tính theo: ${escapeHtml(names || 'chưa có kho nào')} · chỉ để báo thiếu hàng, không chặn lên đơn</div>`;
+}
+/** Vẽ lại dòng tồn + viền cảnh báo của 1 thẻ sản phẩm sau khi đổi số lượng. */
+function paintStock(code) {
+    const card = document.querySelector(`#npp-dh-grid .npp-product-card[data-code="${CSS.escape(code)}"]`);
+    if (!card) return;
+    const info = stockInfo(code);
+    card.classList.toggle('npp-ld-card-short', info.cls === 'npp-ld-short');
+    const el = card.querySelector('.npp-ld-stock');
+    if (el) { el.textContent = info.text; el.className = 'npp-ld-stock ' + info.cls; }
+}
 
 function resetAll() {
     clearCart();
@@ -93,6 +146,7 @@ async function refresh() {
         if (picked) args.customer = picked.customer;
         const cat = await api.call(O + 'staff_items', args);
         ITEMS = Object.fromEntries(cat.items.map((it) => [it.item_code, it]));
+        stockWarehouses = cat.stock_warehouses || [];
     } catch (err) {
         containerEl.innerHTML = navBar('ld') + emptyState({ icon: '⚠️', title: 'Không tải được sản phẩm', message: err.message });
         return;
@@ -137,6 +191,8 @@ function draw() {
             <a class="npp-link" href="#/ql-ld">Bỏ sửa, làm đơn mới</a>
         </div>` : ''}
         ${customerCard()}
+        ${stockNote()}
+        <div id="npp-ld-shortlist" class="npp-mt-3"></div>
         ${tabs.length ? html`
             <div class="npp-dh-tabs npp-mt-3">
                 ${tabs.map((key) => html`
@@ -200,6 +256,7 @@ function setQty(code, v, input) {
     v = Math.min(MAX_QTY, Math.max(0, parseInt(v, 10) || 0));
     QTY[code] = v;
     if (input) input.value = v;
+    paintStock(code);
     updateSummary();
 }
 
@@ -207,11 +264,13 @@ function renderGrid() {
     const grid = document.getElementById('npp-dh-grid');
     grid.innerHTML = codesOf(activeTab).map((code) => {
         const it = ITEMS[code];
+        const st = stockInfo(code);
         return html`
-            <div class="npp-product-card" data-code="${escapeHtml(code)}">
+            <div class="npp-product-card ${st.cls === 'npp-ld-short' ? 'npp-ld-card-short' : ''}" data-code="${escapeHtml(code)}">
                 <div class="npp-product-img" ${it.image ? `style="background-image:url('${cssUrl(it.image)}');"` : ''}></div>
                 <h6>${escapeHtml(cleanItemName(it.item_name || code))}</h6>
                 <div class="npp-product-price">${escapeHtml(packLabel(it))}</div>
+                <div class="npp-ld-stock ${st.cls}">${escapeHtml(st.text)}</div>
                 <div class="npp-qty-control">
                     <button class="npp-qty-btn" data-action="dec" type="button" aria-label="Giảm">−</button>
                     <input class="npp-qty-input" type="text" inputmode="none" readonly size="1" value="${QTY[code] || 0}" aria-label="Số lượng">
@@ -251,11 +310,15 @@ const totalText = (t) => `${t.qty} thùng · ${t.volume.toFixed(2)} m³`;
 function updateSummary() {
     const sum = document.getElementById('npp-dh-summary');
     if (!sum) return;
+    const short = shortRows();
+    const box = document.getElementById('npp-ld-shortlist');
+    if (box) box.innerHTML = shortBlock(short);
     const t = calcTotals();
     if (t.qty <= 0) { sum.hidden = true; return; }
     sum.hidden = false;
     sum.innerHTML = html`<strong>${t.qty}</strong> thùng · <strong>${t.volume.toFixed(2)} m³</strong>${picked
-        ? ` · ${escapeHtml(picked.customer_name)}` : ' · <span class="npp-ld-warn">chưa gán NPP</span>'}`;
+        ? ` · ${escapeHtml(picked.customer_name)}` : ' · <span class="npp-ld-warn">chưa gán NPP</span>'}${short.length
+        ? ` · <span class="npp-ld-warn">⚠️ thiếu ${formatNumber(short.length)} mã</span>` : ''}`;
 }
 
 // ─── Xác nhận: NPP được gán + sửa số lượng ngay trong bảng ────────────────
@@ -277,11 +340,13 @@ function openReview() {
             <button class="npp-cn-btn npp-ld-pick" id="npp-ld-repick" type="button"><i class="fas fa-right-left"></i> Đổi NPP</button>
         </div>
         ${moving ? '<div class="npp-callout npp-mt-3">Đơn đang sửa thuộc NPP khác — lưu sẽ <strong>chuyển đơn sang NPP này</strong> và cấp số đơn mới.</div>' : ''}
+        <div id="npp-ld-review-short" class="npp-mt-3">${shortBlock()}</div>
         <table class="npp-table npp-mt-3" id="npp-review-table">
-            <thead><tr><th>Sản phẩm</th><th class="npp-text-center">SL thùng</th></tr></thead>
+            <thead><tr><th>Sản phẩm</th><th class="npp-text-center">Tồn kho</th><th class="npp-text-center">SL thùng</th></tr></thead>
             <tbody>
                 ${rows.map((r) => html`<tr data-code="${escapeHtml(r.code)}">
                     <td data-label="Sản phẩm">${escapeHtml(r.name)}</td>
+                    <td data-label="Tồn kho" class="npp-text-center"><span class="npp-ld-stock npp-review-stock ${stockInfo(r.code).cls}">${escapeHtml(stockInfo(r.code).text || '—')}</span></td>
                     <td data-label="SL thùng" class="npp-text-center">
                         <div class="npp-qty-control">
                             <button class="npp-qty-btn" data-act="dec" type="button">−</button>
@@ -317,6 +382,10 @@ function openReview() {
         const code = tr.dataset.code;
         setQty(code, v);
         tr.querySelector('.npp-review-qty').value = QTY[code];
+        const info = stockInfo(code);
+        const stEl = tr.querySelector('.npp-review-stock');
+        stEl.textContent = info.text || '—'; stEl.className = 'npp-ld-stock npp-review-stock ' + info.cls;
+        document.getElementById('npp-ld-review-short').innerHTML = shortBlock();
         document.getElementById('npp-review-total').textContent = totalText(calcTotals());
         const gridInput = document.querySelector(`#npp-dh-grid .npp-product-card[data-code="${CSS.escape(code)}"] .npp-qty-input`);
         if (gridInput) gridInput.value = QTY[code];
@@ -394,6 +463,11 @@ function showSuccess(saved, who, rows, totals) {
     const msg = buildMessage(saved, rows, totals);
     const body = html`
         ${saved.replaced ? `<div class="npp-callout">Đơn cũ <strong>${escapeHtml(saved.replaced)}</strong> đã được thay bằng đơn này (đổi NPP).</div>` : ''}
+        ${(saved.short || []).length ? html`<div class="npp-ld-shortbox" id="npp-ld-saved-short" style="margin:${saved.replaced ? '12px' : '0'} 0 12px;">
+            <div class="npp-font-bold">⚠️ Đơn có ${formatNumber(saved.short.length)} mã thiếu hàng so với tồn kho</div>
+            <ul>${saved.short.map((r) => html`<li><strong>${escapeHtml(cleanItemName(r.item_name || r.item_code))}</strong> <span class="npp-text-muted">${escapeHtml(r.item_code)}</span>
+                — đặt ${formatNumber(r.qty)}, tồn ${formatNumber(r.stock)}, <strong>thiếu ${formatNumber(r.short)} thùng</strong></li>`).join('')}</ul>
+        </div>` : ''}
         <pre class="npp-zalo-msg" style="white-space:pre-wrap;font-family:monospace;background:var(--npp-surface-2);border:1px solid var(--npp-border);padding:12px;border-radius:10px;max-height:280px;overflow:auto;font-size:.82rem;line-height:1.5;${saved.replaced ? 'margin-top:12px;' : ''}">${escapeHtml(msg)}</pre>
         <div class="npp-btn-grid npp-mt-3">
             <button class="npp-btn-primary" id="npp-ld-copy" type="button"><i class="fas fa-copy"></i> Sao chép đơn</button>
