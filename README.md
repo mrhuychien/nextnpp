@@ -52,6 +52,22 @@ Quản lý kênh vào `/npp#/ql-ht` (mục "🛍️ Ẩn/hiện SP" trên thanh 
   năng này **cần cusnext cài trên cùng site**; chưa cài thì màn cài đặt báo rõ và form đặt hàng
   chạy như cũ (không ẩn gì). Qua `/npp` chỉ cài được cho kênh NPP / khách nhóm NPP.
 
+## Làm đơn và gán cho NPP bất kỳ
+
+Quản lý kênh vào `/npp#/ql-ld` (mục "🧾 Làm đơn" trên thanh quản lý) để nhập đơn thay NPP (NPP gọi
+điện, nhắn Zalo…). Giao diện là form đặt hàng (2 tab, đặt theo thùng, bàn phím số, bảng xác nhận)
+cộng thẻ **"Gán đơn cho NPP"**; **không hiện đơn giá hay tiền** — thẻ sản phẩm ghi quy cách, tổng
+ghi "thùng · m³".
+
+- Chọn hàng trước hay chọn NPP trước đều được; bấm "Lên đơn hàng" khi chưa có NPP thì hỏi NPP.
+- Chọn NPP xong, mã đang bị ẩn với NPP đó (`#/ql-ht`) tự rời form và giỏ, có báo.
+- Đơn tạo ra là Sales Invoice nháp của NPP được gán (NPP thấy trong Đơn hàng của mình); giá do
+  ERPNext áp khi lưu. `owner` của đơn là người làm đơn.
+- "Sửa đơn" ngay tại màn này. **Đổi NPP khi sửa** = tạo đơn mới cho NPP mới và xoá đơn cũ trong một
+  lần lưu (đơn có số mới).
+- Server (`npp.api.orders.staff_*`) chỉ cho role quản lý, chỉ gán cho khách nhóm NPP, không trả về
+  giá, và không phụ thuộc quyền DocType của người làm đơn.
+
 ## Tech stack
 
 - **Backend**: Frappe Framework v16, ERPNext v16

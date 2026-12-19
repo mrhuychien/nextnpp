@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import frappe
 from frappe import _
 
@@ -39,6 +41,31 @@ def require_customer(customer: str | None = None) -> str:
             frappe.PermissionError,
         )
     return own
+
+
+@contextmanager
+def system_context():
+    """Chạy 1 khối lệnh bằng quyền hệ thống; `yield` trả về user THẬT để ghi lại người thao tác.
+
+    ERPNext v16 (`accounts/party.py: check_account_permission`) kiểm quyền đọc Account của người
+    đang đăng nhập khi lưu Sales Invoice, BẤT KỂ `ignore_permissions` → người có quyền làm đơn theo
+    luật của app vẫn có thể bị chặn "User don't have permissions to select/read this account".
+    CHỈ dùng SAU khi method đã tự kiểm quyền + phạm vi, và chỉ bọc đúng bước ghi chứng từ.
+    Chỉ đổi `session.user` (cùng cách frappe/website/doctype/web_form) — KHÔNG dùng
+    frappe.set_user() giữa request: hàm đó ghi đè cả sid + dữ liệu phiên đang chạy.
+    (Cùng hàm với cusnext/api/_utils.py.)
+    """
+    session = frappe.local.session
+    real = session.user
+    session.user = "Administrator"
+    frappe.local.role_permissions = {}
+    frappe.local.user_perms = None
+    try:
+        yield real
+    finally:
+        session.user = real
+        frappe.local.role_permissions = {}
+        frappe.local.user_perms = None
 
 
 def salep_photos(parenttype: str, parent: str, parentfield: str) -> list[dict]:

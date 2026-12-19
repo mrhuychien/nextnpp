@@ -16,7 +16,7 @@ from frappe import _
 from frappe.utils import cint, today
 
 from . import hienthi
-from ._utils import require_customer
+from ._utils import is_manager, require_customer, system_context
 
 # Mirror npp/public/npp/views/_config.js — giữ đồng bộ khi đổi.
 COMPANY = "Công ty cổ phần Hoàng Giang"
@@ -116,3 +116,146 @@ def update_order(invoice, items, note: str | None = None) -> dict:
 
     si.save(ignore_permissions=True)
     return {"name": si.name, "grand_total": si.grand_total}
+
+
+# ─── QUẢN LÝ KÊNH: làm đơn rồi GÁN cho 1 NPP bất kỳ (#/ql-ld) ────────────
+# Màn này không dùng đơn giá → các method dưới đây KHÔNG trả tiền / giá (giá vẫn do ERPNext áp
+# theo bảng giá khi lưu đơn). Chỉ gán được cho khách thuộc nhóm NPP.
+NOTE_FIELD = "custom_ghi_chú_npp"
+
+
+def _guard_manager() -> None:
+    if frappe.session.user == "Guest":
+        frappe.throw(_("Vui lòng đăng nhập."), frappe.PermissionError)
+    if not is_manager():
+        frappe.throw(_("Chỉ quản lý kênh mới dùng được chức năng này."), frappe.PermissionError)
+
+
+def _staff_npp(customer: str) -> str:
+    """NPP được gán đơn: Customer nhóm NPP, chưa bị vô hiệu."""
+    if not customer or not frappe.db.exists(
+            "Customer", {"name": customer, "customer_group": hienthi.NPP_GROUP, "disabled": 0}):
+        frappe.throw(_("NPP không hợp lệ: {0}").format(customer or ""))
+    return customer
+
+
+def _staff_draft(invoice: str):
+    """Đơn NHÁP của 1 NPP (quản lý kênh) — else throw."""
+    if not invoice or not frappe.db.exists("Sales Invoice", invoice):
+        frappe.throw(_("Không tìm thấy đơn: {0}").format(invoice or ""))
+    si = frappe.get_doc("Sales Invoice", invoice)
+    if frappe.db.get_value("Customer", si.customer, "customer_group") != hienthi.NPP_GROUP:
+        frappe.throw(_("Đơn không thuộc kênh NPP."), frappe.PermissionError)
+    if si.docstatus != 0:
+        frappe.throw(_("Đơn đã chốt hoặc đã huỷ — không sửa được."))
+    return si
+
+
+def _new_staff_invoice(customer: str, items, note):
+    """Sales Invoice nháp cho NPP `customer` — cùng cách dựng với create_order."""
+    si = frappe.new_doc("Sales Invoice")
+    si.customer = customer
+    si.company = COMPANY
+    si.selling_price_list = PRICE_LIST
+    si.currency = CURRENCY
+    si.posting_date = today()
+    si.due_date = today()
+    if note:
+        si.set(NOTE_FIELD, note)
+    _apply_items(si, items)
+    with system_context() as user:
+        si.insert(ignore_permissions=True)
+        si.db_set({"owner": user, "modified_by": user}, update_modified=False)   # người làm đơn = user thật
+    return si
+
+
+@frappe.whitelist()
+def staff_items(codes, customer: str | None = None) -> dict:
+    """Sản phẩm cho màn LÀM ĐƠN của quản lý kênh — KHÔNG có giá, không phụ thuộc quyền DocType
+    của người gọi (quản lý chỉ có role Sales Manager không đọc được Item qua frappe.client).
+
+    Chưa chọn NPP: mọi mã đang bán trong `codes`. Đã chọn NPP: bỏ mã đang ẩn với NPP đó.
+    Returns: {"items": [{item_code, item_name, image, item_group, per_case, case_volume}]}
+             per_case = số hộp / thùng (Item.custom_quycach); case_volume = m³ / thùng.
+    """
+    _guard_manager()
+    if customer:
+        _staff_npp(customer)
+    if isinstance(codes, str):
+        codes = frappe.parse_json(codes)
+    codes = list(dict.fromkeys(str(c).strip() for c in (codes or []) if c))[:500]
+    if not codes:
+        return {"items": []}
+    meta = frappe.get_meta("Item")
+    # Field của hệ thống chính — có thì dùng (site chưa có → quy cách 1, thể tích 0).
+    soft = [f for f in ("custom_quycach", "custom_thể_tích") if meta.has_field(f)]
+    rows = frappe.get_all("Item", filters={"name": ["in", codes], "disabled": 0},
+                          fields=["name", "item_name", "image", "item_group", *soft])
+    if customer:
+        hidden = hienthi.hidden_codes(customer, rows)
+        rows = [r for r in rows if r["name"] not in hidden]
+    out = []
+    for r in rows:
+        per_case = cint(r.get("custom_quycach")) or 1
+        out.append({"item_code": r["name"], "item_name": r["item_name"] or r["name"], "image": r.get("image"),
+                    "item_group": r.get("item_group") or "", "per_case": per_case,
+                    "case_volume": (r.get("custom_thể_tích") or 0) * per_case / 1_000_000})
+    return {"items": out}
+
+
+@frappe.whitelist(methods=["POST"])
+def staff_save_order(customer: str, items, note: str | None = None, invoice: str | None = None) -> dict:
+    """Quản lý kênh làm đơn và gán cho NPP `customer`; có `invoice` = sửa đơn nháp đó.
+
+    Sửa mà ĐỔI NPP: tạo đơn nháp mới cho NPP mới rồi xoá đơn cũ (cùng 1 giao dịch) — không sửa
+    trường customer tại chỗ, vì tên / địa chỉ / hạn thanh toán của đơn cũ suy từ NPP cũ.
+
+    Args:
+        items: JSON list {"item_code", "cases"} — thay toàn bộ dòng hàng.
+    Returns: {"name", "customer", "customer_name", "replaced": <tên đơn cũ bị thay> | None}
+    """
+    _guard_manager()
+    customer = _staff_npp(customer)
+    replaced = None
+    old = _staff_draft(invoice) if invoice else None
+    if old and old.customer == customer:
+        _apply_items(old, items)
+        if note is not None:
+            old.set(NOTE_FIELD, note)
+        with system_context() as user:
+            old.save(ignore_permissions=True)
+            old.db_set("modified_by", user, update_modified=False)
+        si = old
+    else:
+        si = _new_staff_invoice(customer, items, note)
+        if old:
+            replaced = old.name
+            with system_context():
+                frappe.delete_doc("Sales Invoice", old.name, ignore_permissions=True)
+    return {"name": si.name, "customer": si.customer, "customer_name": si.customer_name, "replaced": replaced}
+
+
+@frappe.whitelist()
+def staff_get_order(name: str) -> dict:
+    """Đơn nháp để quản lý kênh sửa ở màn Làm đơn — không trả giá.
+
+    Returns: {"name", "customer", "customer_name", "note", "items": [{item_code, item_name, cases}]}
+    """
+    _guard_manager()
+    si = _staff_draft(name)
+    return {
+        "name": si.name, "customer": si.customer, "customer_name": si.customer_name,
+        "note": si.get(NOTE_FIELD) if si.meta.has_field(NOTE_FIELD) else None,
+        "items": [{"item_code": d.item_code, "item_name": d.item_name, "cases": cint(d.qty)} for d in si.items],
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def staff_delete_order(invoice: str) -> dict:
+    """Quản lý kênh xoá 1 đơn NHÁP của NPP."""
+    _guard_manager()
+    si = _staff_draft(invoice)
+    with system_context():
+        frappe.delete_doc("Sales Invoice", si.name, ignore_permissions=True)
+    return {"name": invoice}
+

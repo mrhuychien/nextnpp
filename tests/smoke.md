@@ -302,3 +302,18 @@ Trên site đang chạy, sau `migrate → build → restart` (cả npp lẫn cus
 - [ ] Cùng NPP đó mở `/cus` (nếu có tài khoản) → cũng không thấy mã bị ẩn.
 - [ ] "Xoá cài đặt riêng" ở từng NPP rồi ở cả kênh → NPP thấy lại đủ sản phẩm.
 
+---
+
+## Làm đơn gán cho NPP (`#/ql-ld`)
+
+Đã chạy trên bench thật: phần "LÀM ĐƠN" của `tests/bench/real_check.py` + `tests/bench/real_ui_lamdon.js`.
+Trên site đang chạy, sau `build → restart`:
+
+- [ ] `#/ql-ld`: form như Đặt hàng nhưng thẻ sản phẩm ghi quy cách, **không có giá / tiền** ở thẻ,
+      thanh tổng, bảng xác nhận, nội dung đơn sau khi tạo. Số sản phẩm = số mã của form có trên ERP.
+- [ ] Chọn hàng trước → "Lên đơn hàng" → hỏi NPP → chọn → tạo đơn. NPP đó mở Đơn hàng thấy đơn nháp;
+      Desk › Sales Invoice: đúng NPP, bảng giá TỈNH, `owner` là người làm đơn.
+- [ ] Giỏ có mã đang ẩn với NPP được chọn → mã đó rời giỏ, có thông báo.
+- [ ] "Sửa đơn" → đổi số lượng, giữ NPP → cùng số đơn. Đổi sang NPP khác → đơn mới, đơn cũ biến mất.
+- [ ] NPP thường gọi `npp.api.orders.staff_save_order` → "Chỉ quản lý kênh mới dùng được chức năng này."
+

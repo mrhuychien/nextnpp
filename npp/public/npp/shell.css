@@ -1170,3 +1170,14 @@ img.npp-zoomable { cursor: zoom-in; }
     border: 1px solid var(--npp-border); background: var(--npp-surface); color: var(--npp-text);
     font-size: .82rem; font-weight: 600; text-decoration: none; }
 .npp-chip:hover { border-color: var(--npp-season-1); }
+
+/* Làm đơn (#/ql-ld): thẻ "Gán đơn cho NPP" */
+.npp-ld-customer { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-left: 4px solid var(--npp-warning); }
+.npp-ld-customer.npp-ld-picked { border-left-color: var(--npp-success); }
+.npp-ld-who { min-width: 0; flex: 1; }
+.npp-ld-who .npp-font-bold { overflow-wrap: anywhere; }
+.npp-ld-pick { flex: none; width: auto; white-space: nowrap; }
+.npp-btn-primary.npp-ld-pick { padding: .6rem 1rem; }
+.npp-ld-warn { color: var(--npp-warning); font-weight: 700; }
+

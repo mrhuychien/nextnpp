@@ -10,7 +10,9 @@ Dùng chung bench và dữ liệu mẫu với cusnext — cách dựng: `cusnext
 
 ```bash
 <cusnext>/tests/bench/reset.sh <db_name>
-env/bin/python <nextnpp>/tests/bench/real_check.py     # 34 bước HTTP: tài khoản NPP + ẩn / hiện
+env/bin/python <nextnpp>/tests/bench/real_check.py     # ~50 bước HTTP: tài khoản NPP + ẩn / hiện + làm đơn
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui.js                  # trình duyệt: quản lý gạt công tắc → form của NPP
+<cusnext>/tests/bench/reset.sh <db_name>
+node <nextnpp>/tests/bench/real_ui_lamdon.js           # trình duyệt: quản lý làm đơn → gán NPP → sửa / đổi NPP / xoá
 ```

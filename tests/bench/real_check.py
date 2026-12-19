@@ -149,6 +149,52 @@ def main():
     st, r = npp.must(H + "hidden_for_me", codes=CODES)
     ok(st == 200 and r == [], "xoá hết → NPP thấy đủ")
 
+    print("── quản lý kênh LÀM ĐƠN, gán cho NPP bất kỳ (không đơn giá) ──")
+    O = "npp.api.orders."
+    money = ("rate", "amount", "grand_total", "price_list_rate", "net_total", "price_list")
+
+    def no_money(obj) -> bool:
+        return not any(f'"{m}"' in json.dumps(obj) for m in money)
+
+    st, c2 = ql.must(A + "create_customer", customer_name="NPP Thái Bình", with_account=0)
+    NPP2 = c2["customer"] if st == 200 else None
+    st, cat = ql.must(O + "staff_items", codes=CODES)
+    ok(st == 200 and {i["item_code"]: i["per_case"] for i in cat["items"]} == {"BXSD": 24, "LX": 30, "H15": 1, "KNPQ": 10, "TVV": 12} and no_money(cat),
+       "staff_items chưa chọn NPP: 5 mã + quy cách, KHÔNG có giá")
+    for m, kw in (("staff_items", {"codes": CODES}), ("staff_get_order", {"name": "x"}), ("staff_delete_order", {"invoice": "x"}),
+                  ("staff_save_order", {"customer": NPP, "items": [{"item_code": "LX", "cases": 1}]})):
+        st, r = npp.call(O + m, **kw)
+        ok(st == 403, f"NPP gọi {m} → {st}")
+    st, r = ql.call(O + "staff_save_order", customer="Siêu thị A", items=[{"item_code": "LX", "cases": 1}])
+    ok(st != 200 and "không hợp lệ" in (r.get("msg") or ""), f"/npp không gán đơn cho khách ngoài kênh NPP → {st}")
+    st, r = ql.call(O + "staff_items", codes=CODES, customer="Siêu thị A")
+    ok(st != 200, f"/npp không xem danh mục của khách ngoài kênh NPP → {st}")
+    st, r = ql.must(H + "set_rule", party_type="Customer", party=NPP, scope_type="Item", scope="TVV", visible=0)
+    st, cat = ql.must(O + "staff_items", codes=CODES, customer=NPP)
+    ok(st == 200 and "TVV" not in {i["item_code"] for i in cat["items"]} and len(cat["items"]) == 4, "staff_items đã chọn NPP: bỏ mã đang ẩn với NPP đó")
+    st, r = ql.call(O + "staff_save_order", customer=NPP, items=[{"item_code": "TVV", "cases": 1}])
+    ok(st != 200 and "không áp dụng" in (r.get("msg") or ""), f"gán đơn có mã bị ẩn → {st}")
+    st, sv = ql.must(O + "staff_save_order", customer=NPP, items=[{"item_code": "BXSD", "cases": 2}], note="NPP gọi điện")
+    ok(st == 200 and sv["customer"] == NPP and sv["replaced"] is None and no_money(sv), f"làm đơn gán cho NPP: {sv}")
+    made = sv["name"] if st == 200 else None
+    if made:
+        st, mine = npp.must("frappe.client.get", doctype="Sales Invoice", name=made)
+        ok(st == 200 and mine["docstatus"] == 0 and mine["customer"] == NPP and mine["grand_total"] == 2 * 24 * 10000
+           and mine["owner"] == "ql@example.com" and mine["selling_price_list"] == "TỈNH" and mine.get("custom_ghi_chú_npp") == "NPP gọi điện",
+           f"NPP thấy đơn nháp được làm hộ: tổng {mine.get('grand_total') if st == 200 else st}, người làm = quản lý")
+        st, g = ql.must(O + "staff_get_order", name=made, http="GET")
+        ok(st == 200 and g["items"] == [{"item_code": "BXSD", "item_name": g["items"][0]["item_name"], "cases": 2}] and no_money(g), "staff_get_order: dòng hàng theo thùng, KHÔNG có giá")
+        st, sv2 = ql.must(O + "staff_save_order", customer=NPP, invoice=made, items=[{"item_code": "LX", "cases": 3}], note="sửa")
+        ok(st == 200 and sv2["name"] == made and sv2["replaced"] is None, "sửa đơn, giữ NPP → cùng số đơn")
+        st, sv3 = ql.must(O + "staff_save_order", customer=NPP2, invoice=made, items=[{"item_code": "LX", "cases": 3}], note="chuyển NPP")
+        ok(st == 200 and sv3["name"] != made and sv3["replaced"] == made and sv3["customer"] == NPP2, f"sửa đơn, ĐỔI NPP → đơn mới thay đơn cũ: {sv3}")
+        st, r = ql.call(O + "staff_get_order", name=made, http="GET")
+        ok(st != 200, f"đơn cũ đã bị xoá → {st}")
+        if sv3 and sv3.get("name"):
+            st, r = ql.must(O + "staff_delete_order", invoice=sv3["name"])
+            ok(st == 200, "staff_delete_order")
+    st, r = ql.must(H + "clear_rules", party_type="Customer", party=NPP)
+
     print(f"\n{fails} FAIL" if fails else "\nALL PASS")
     sys.exit(1 if fails else 0)
 
