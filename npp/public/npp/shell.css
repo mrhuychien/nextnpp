@@ -1192,3 +1192,4 @@ img.npp-zoomable { cursor: zoom-in; }
 .npp-ld-shortbox ul { margin: 6px 0 0; padding-left: 18px; }
 .npp-ld-shortbox .npp-text-muted { color: #b91c1c; opacity: .75; }
 #npp-ld-shortlist:empty, #npp-ld-review-short:empty { display: none; }
+.npp-ld-stockwarn { color: var(--npp-danger); font-weight: 700; }

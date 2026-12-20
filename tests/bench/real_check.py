@@ -162,8 +162,8 @@ def main():
     ok(st == 200 and {i["item_code"]: i["per_case"] for i in cat["items"]} == {"BXSD": 24, "LX": 30, "H15": 1, "KNPQ": 10, "TVV": 12} and no_money(cat),
        "staff_items chưa chọn NPP: 5 mã + quy cách, KHÔNG có giá")
     stock = {i["item_code"]: i["stock_cases"] for i in cat["items"]} if st == 200 else {}
-    ok(stock == {"BXSD": 174 / 24, "LX": 2.0, "H15": 0.0, "KNPQ": 0.5, "TVV": 20.0} and "Finished Goods - HG" in cat.get("stock_warehouses", []),
-       f"staff_items kèm tồn kho quy ra thùng + danh sách kho được cộng: {stock}")
+    ok(stock == {"BXSD": 7.0, "LX": 2.0, "H15": 0.0, "KNPQ": 0.5, "TVV": 20.0} and cat.get("stock_warehouses") == ["Thành phẩm - HGC"] and cat.get("stock_missing") == [],
+       f"staff_items: tồn quy ra thùng, CHỈ cộng kho Thành phẩm - HGC (kho khác có hàng không tính): {stock}")
     for m, kw in (("staff_items", {"codes": CODES}), ("staff_get_order", {"name": "x"}), ("staff_delete_order", {"invoice": "x"}),
                   ("staff_save_order", {"customer": NPP, "items": [{"item_code": "LX", "cases": 1}]})):
         st, r = npp.call(O + m, **kw)

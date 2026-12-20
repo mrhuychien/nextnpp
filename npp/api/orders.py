@@ -177,7 +177,7 @@ def staff_items(codes, customer: str | None = None) -> dict:
     Chưa chọn NPP: mọi mã đang bán trong `codes`. Đã chọn NPP: bỏ mã đang ẩn với NPP đó.
     Kèm TỒN KHO để màn hình báo mã thiếu hàng (api/stock.py).
     Returns: {"items": [{item_code, item_name, image, item_group, per_case, case_volume, stock_cases}],
-              "stock_warehouses": [tên các kho được cộng tồn]}
+              "stock_warehouses": [kho được cộng tồn], "stock_missing": [tên kho khai báo không tìm thấy]}
              per_case = số hộp / thùng (Item.custom_quycach); case_volume = m³ / thùng;
              stock_cases = tồn quy ra THÙNG (theo hệ số quy đổi ĐVT của Item), None nếu không quản lý tồn.
     """
@@ -187,7 +187,8 @@ def staff_items(codes, customer: str | None = None) -> dict:
     if isinstance(codes, str):
         codes = frappe.parse_json(codes)
     codes = list(dict.fromkeys(str(c).strip() for c in (codes or []) if c))[:500]
-    scope = {"stock_warehouses": stock.warehouses(COMPANY)}
+    wh = stock.resolve(COMPANY)
+    scope = {"stock_warehouses": wh["warehouses"], "stock_missing": wh["missing"]}
     if not codes:
         return {"items": [], **scope}
     meta = frappe.get_meta("Item")
@@ -199,7 +200,7 @@ def staff_items(codes, customer: str | None = None) -> dict:
         hidden = hienthi.hidden_codes(customer, rows)
         rows = [r for r in rows if r["name"] not in hidden]
     names = [r["name"] for r in rows]
-    on_hand = stock.stock_map(names, COMPANY)                 # tồn theo ĐVT kho
+    on_hand = stock.stock_map(names, wh["warehouses"])        # tồn theo ĐVT kho
     case_cf = _case_factors(names)                            # 1 thùng = bao nhiêu ĐVT kho
     out = []
     for r in rows:
@@ -274,7 +275,7 @@ def _shortages(si) -> list[dict]:
                                           "stock_qty": 0.0, "cf": float(d.conversion_factor or 1) or 1.0})
         n["qty"] += float(d.qty or 0)
         n["stock_qty"] += float(d.stock_qty or 0)
-    on_hand = stock.stock_map(list(need), si.company)
+    on_hand = stock.stock_map(list(need), stock.resolve(si.company)["warehouses"])
     out = []
     for code, n in need.items():
         if code in on_hand and n["stock_qty"] > on_hand[code] + 1e-6:

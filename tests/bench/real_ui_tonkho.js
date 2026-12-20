@@ -1,5 +1,6 @@
 // Trình duyệt THẬT + server Frappe THẬT: màn LÀM ĐƠN của /npp (#/ql-ld) báo TỒN KHO và mã THIẾU HÀNG.
-// Tồn trên site thử (nhập bằng phiếu kho): BXSD 174 hộp = 7 thùng (24) · LX 60 = 2 thùng (30) ·
+// Tồn ở kho "Thành phẩm - HGC" (nhập bằng phiếu kho; kho khác cũng có hàng nhưng KHÔNG được cộng):
+// BXSD 168 hộp = 7 thùng (24) · LX 60 = 2 thùng (30) ·
 // H15 0 · KNPQ 5 hộp = 0 thùng (10) · TVV 240 = 20 thùng (12).
 //   node real_ui_tonkho.js [http://127.0.0.1:8000]      (chạy reset.sh trước)
 const { chromium } = require('playwright');
@@ -21,7 +22,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 
   await m.request.post(BASE + '/api/method/login', { form: { usr: 'ql@example.com', pwd: 'Ql@123456xyz' } });
   await m.goto(BASE + '/npp#/ql-ld'); await m.waitForSelector('.npp-product-card', { timeout: 20000 });
-  ok(norm(await m.textContent('#npp-ld-stocknote')).includes('Tồn kho tính theo:') && (await m.getAttribute('#npp-ld-stocknote', 'title')).includes('Finished Goods - HG'), 'form ghi rõ tồn kho tính theo những kho nào');
+  ok(norm(await m.textContent('#npp-ld-stocknote')).includes('Tồn kho tính theo:') && (await m.getAttribute('#npp-ld-stocknote', 'title')).includes('Thành phẩm - HGC') && !(await m.getAttribute('#npp-ld-stocknote', 'title')).includes('Finished Goods'), 'form ghi rõ tồn kho tính theo kho Thành phẩm - HGC');
   ok(await stockText('BXSD') === 'Tồn 7 thùng' && await stockText('LX') === 'Tồn 2 thùng', `thẻ ghi tồn quy ra thùng nguyên: BXSD "${await stockText('BXSD')}", LX "${await stockText('LX')}"`);
   ok(await stockText('H15') === 'Hết hàng' && (await card('H15').locator('.npp-ld-stock').getAttribute('class')).includes('npp-ld-out'), 'mã tồn 0 ghi "Hết hàng" (đỏ)');
   ok(await m.locator('#npp-ld-shortlist .npp-ld-shortbox').count() === 0, 'giỏ trống: chưa có khối thiếu hàng');

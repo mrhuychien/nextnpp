@@ -33,6 +33,7 @@ let editCustomer = null; // NPP của đơn đang sửa (để báo khi đổi N
 let note = '';
 let containerEl = null;
 let stockWarehouses = [];  // các kho được cộng tồn (server trả) — ghi rõ trên form
+let stockMissing = [];     // tên kho khai báo mà ERP không có (server trả) — báo trên form
 
 function navBar(active) {
     const items = [['#/quan-ly', 'ov', '📊 Tổng quan'], ['#/ql-sp', 'sp', '📦 Sản phẩm'], ['#/ql-npp', 'npp', '🔍 Chi tiết NPP'],
@@ -84,13 +85,21 @@ function shortBlock(rows = shortRows()) {
             — đặt ${formatNumber(r.qty)}, tồn ${formatNumber(r.have)}, <strong>thiếu ${formatNumber(r.short)} thùng</strong></li>`).join('')}</ul>
     </div>`;
 }
-/** Ghi chú phạm vi tồn kho: tồn đang cộng từ những kho nào (để số trên form đối chiếu được với ERP). */
+/** Ghi chú phạm vi tồn kho: tồn đang cộng ở kho nào (để số trên form đối chiếu được với ERP).
+ *  Không tìm thấy kho nào → báo đỏ, form không hiện số tồn (server không trả số). */
 function stockNote() {
+    const lost = stockMissing.length ? `Không tìm thấy kho ${stockMissing.join(', ')} trên ERP` : '';
+    if (!stockWarehouses.length) {
+        if (!lost) return '';
+        return html`<div class="npp-ld-stocknote npp-ld-stockwarn" id="npp-ld-stocknote">
+            ⚠️ ${escapeHtml(lost)} — chưa tính được tồn kho. Báo quản trị hệ thống kiểm tra tên kho.</div>`;
+    }
     if (!Object.values(ITEMS).some((it) => it.stock_cases != null)) return '';
     const n = stockWarehouses.length;
     const names = n <= 3 ? stockWarehouses.join(', ') : `${stockWarehouses.slice(0, 3).join(', ')}… (${formatNumber(n)} kho)`;
     return html`<div class="npp-ld-stocknote" id="npp-ld-stocknote" title="${escapeHtml(stockWarehouses.join(', '))}">
-        <i class="fas fa-warehouse"></i> Tồn kho tính theo: ${escapeHtml(names || 'chưa có kho nào')} · chỉ để báo thiếu hàng, không chặn lên đơn</div>`;
+        <i class="fas fa-warehouse"></i> Tồn kho tính theo: ${escapeHtml(names)} · chỉ để báo thiếu hàng, không chặn lên đơn${lost
+        ? html`<span class="npp-ld-stockwarn"> · ⚠️ ${escapeHtml(lost)}</span>` : ''}</div>`;
 }
 /** Vẽ lại dòng tồn + viền cảnh báo của 1 thẻ sản phẩm sau khi đổi số lượng. */
 function paintStock(code) {
@@ -147,6 +156,7 @@ async function refresh() {
         const cat = await api.call(O + 'staff_items', args);
         ITEMS = Object.fromEntries(cat.items.map((it) => [it.item_code, it]));
         stockWarehouses = cat.stock_warehouses || [];
+        stockMissing = cat.stock_missing || [];
     } catch (err) {
         containerEl.innerHTML = navBar('ld') + emptyState({ icon: '⚠️', title: 'Không tải được sản phẩm', message: err.message });
         return;

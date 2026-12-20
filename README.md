@@ -73,9 +73,13 @@ Mã đặt vượt tồn được viền đỏ, ghi "thiếu N", và liệt kê 
 trong bảng xác nhận (có cột Tồn kho), và trong hộp thoại sau khi lưu (server tính lại lúc lưu).
 
 - **Chỉ báo, không chặn**: đơn vượt tồn vẫn lưu được. Nội dung đơn để sao chép không chứa cảnh báo.
-- Tồn = tồn thực tế (`Bin.actual_qty`) của các kho được tính — form ghi rõ đang tính theo kho nào.
-  Mặc định cộng **mọi kho của công ty**; muốn chỉ tính kho thành phẩm thì khai trong `site_config.json`:
-  `"npp_stock_warehouses": ["Kho thành phẩm - HG"]` rồi `bench restart`.
+- Tồn = tồn thực tế (`Bin.actual_qty`) **chỉ ở kho thành phẩm "Thành phẩm - HGC"** — form ghi rõ
+  đang tính theo kho nào. Tên kho được khớp không phân biệt hoa thường, dấu, khoảng trắng và `-` / `_`.
+  Đổi kho: `site_config.json` → `"npp_stock_warehouses": ["Tên kho 1", "Tên kho 2"]` (kho nhóm = cộng các kho
+  con; `"*"` = mọi kho của công ty) rồi `bench restart`.
+- Không tìm thấy kho trên ERP → form báo đỏ "Không tìm thấy kho …", **không hiện số tồn** (không
+  báo "Hết hàng" giả, cũng không lặng lẽ cộng kho khác).
+- HG"]` rồi `bench restart`.
 - Quy ra thùng theo hệ số quy đổi ĐVT "Thùng" của Item (chưa khai thì dùng quy cách). Tồn lẻ dưới
   1 thùng tính là hết hàng. Không trừ số đang nằm trong các đơn nháp khác, không giữ hàng.
 - Sản phẩm không quản lý tồn (`is_stock_item = 0`) không hiện tồn, không báo thiếu.

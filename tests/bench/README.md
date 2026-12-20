@@ -18,3 +18,5 @@ node <nextnpp>/tests/bench/real_ui_lamdon.js           # trình duyệt: quản 
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_tonkho.js           # trình duyệt: tồn kho trên thẻ, đặt vượt tồn → báo thiếu hàng
 ```
+
+Cách khai kho tính tồn (cả `npp_stock_warehouses`) được thử chung ở `<cusnext>/tests/bench/stock_config_check.py`.
