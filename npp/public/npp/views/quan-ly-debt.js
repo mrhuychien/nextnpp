@@ -1,8 +1,8 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, formatDate, todayISO, debounce, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
-import { showModal, closeModal } from '../components/modal.js';
+import { showModal, closeModal, modalRun } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 
 function nav(active) {
@@ -93,16 +93,20 @@ export async function render({ container }) {
     `;
     document.querySelectorAll('#db-tabs button').forEach((b) =>
         b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    return load();
+}
+
+/** Nút Làm mới: tab đang mở + chữ đang tìm giữ nguyên. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
     const body = document.getElementById('npp-db-body');
-    try {
-        _d = await api.call('npp.api.manager.receivables');
-        paint();
-    } catch (err) {
-        // Có thể user đã chuyển view khi request còn treo → element cũ đã bị thay.
-        if (!body || !body.isConnected) return;
-        body.innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+    return loadInto(body, {
+        keep,
+        get: () => api.call('npp.api.manager.receivables'),
+        draw: (d) => { _d = d; paint(); },
+        fail: (err) => { body.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
 function switchTab(t) {
@@ -342,8 +346,10 @@ function pdfModal(customer) {
 // ─── Modal C: sổ công nợ ──────────────────────────────────────────────────
 async function ledgerModal(customer) {
     showModal({ title: 'Đang tải sổ công nợ…', body: '<div class="npp-skeleton" style="height:260px;"></div>' });
+    const live = modalRun();
     try {
         const d = await api.call('npp.api.manager.debt_ledger', { customer });
+        if (!live()) return;                  // đã đóng hộp
         const rows = d.rows || [], drafts = d.drafts || [];
         showModal({
             title: '📒 Sổ công nợ — ' + escapeHtml(d.customer_name || customer),
@@ -377,6 +383,7 @@ async function ledgerModal(customer) {
                         </tr>`).join('')}</tbody></table></div>` : ''}`,
         });
     } catch (err) {
+        if (!live()) return;
         showModal({ title: '⚠️ Lỗi', body: `<div class="npp-text-muted">${escapeHtml((err && err.message) || '')}</div>` });
     }
 }

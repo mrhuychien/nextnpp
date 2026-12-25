@@ -1,9 +1,9 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
-import { showModal } from '../components/modal.js';
+import { showModal, modalRun } from '../components/modal.js';
 
 let _data = null;     // payload ledger_detail
 let _ledger = [];     // toàn bộ GL entries (lọc client-side)
@@ -73,21 +73,34 @@ export async function render({ container }) {
     });
     document.getElementById('npp-cn-export').addEventListener('click', exportCSV);
 
-    try {
-        _data = await api.call('npp.api.outstanding.ledger_detail');
-        // Backend trả ledger MỚI NHẤT TRƯỚC → đảo lại thành CŨ → MỚI (khớp thứ tự
-        // số dư luỹ kế, dễ đối chiếu sổ). Áp cho cả bảng lẫn CSV vì cùng dùng _ledger.
-        _ledger = (_data.ledger || []).slice().reverse();
-        renderPolicy(_data);
-        renderSummary(_data);
-        renderTet(_data.tet || {});
-        renderSchedule(_data.schedule || {});
-        applyFilter();
-    } catch (err) {
-        document.getElementById('npp-cn-summary').innerHTML =
-            `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-        document.getElementById('npp-cn-table').innerHTML = '';
-    }
+    return loadLedger();
+}
+
+/** Nút Làm mới: khoảng ngày + loại chứng từ nằm ở khung nên còn nguyên. */
+export const refresh = () => loadLedger(true);
+
+function loadLedger(keep = false) {
+    const summary = document.getElementById('npp-cn-summary');
+    return loadInto(summary, {
+        keep,
+        get: () => api.call('npp.api.outstanding.ledger_detail'),
+        draw: (d) => {
+            _data = d;
+            // Backend trả ledger MỚI NHẤT TRƯỚC → đảo lại thành CŨ → MỚI (khớp thứ tự
+            // số dư luỹ kế, dễ đối chiếu sổ). Áp cho cả bảng lẫn CSV vì cùng dùng _ledger.
+            _ledger = (_data.ledger || []).slice().reverse();
+            renderPolicy(_data);
+            renderSummary(_data);
+            renderTet(_data.tet || {});
+            renderSchedule(_data.schedule || {});
+            applyFilter();
+        },
+        fail: (err) => {
+            summary.innerHTML =
+                `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+            document.getElementById('npp-cn-table').innerHTML = '';
+        },
+    });
 }
 
 // ─── Banner chính sách ────────────────────────────────────────────────────
@@ -282,12 +295,16 @@ function renderTable(rows) {
 // ─── Modal chi tiết chứng từ ──────────────────────────────────────────────
 async function showVoucher(vt, vn) {
     showModal({ title: `📄 ${escapeHtml(vn)}`, body: '<div class="npp-skeleton" style="height:220px;"></div>' });
+    const live = modalRun();
+    let d;
     try {
-        const d = await api.call('npp.api.outstanding.voucher_detail', { voucher_type: vt, voucher_no: vn });
+        d = await api.call('npp.api.outstanding.voucher_detail', { voucher_type: vt, voucher_no: vn });
+        if (!live()) return;
         if (d.voucher_type === 'Sales Invoice') invoiceModal(d);
         else if (d.voucher_type === 'Payment Entry') paymentModal(d);
         else genericModal(d);
     } catch (err) {
+        if (!d && !live()) return;       // hỏng sau khi đã đóng hộp
         showModal({ title: '⚠️ Lỗi', body: `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>` });
     }
 }

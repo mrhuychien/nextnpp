@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatNumber } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -25,22 +25,32 @@ export async function render({ container }) {
         </a>
     `;
 
-    try {
+    return loadCards();
+}
+
+/** Nút Làm mới. */
+export const refresh = () => loadCards(true);
+
+function loadCards(keep = false) {
+    const grid = document.getElementById('npp-dash-cards');
+    return loadInto(grid, {
+        keep,
         // Timeout phòng skeleton kẹt vĩnh viễn nếu API treo — hiện lỗi thay vì ô trắng.
-        const data = await Promise.race([
+        get: () => Promise.race([
             api.cached.dashboard(),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Máy chủ phản hồi quá lâu. Bấm làm mới để thử lại.')), 20000)),
-        ]);
-        renderCards(data);
-    } catch (err) {
-        showToast('Lỗi tải dashboard: ' + err.message, 'error');
-        document.getElementById('npp-dash-cards').innerHTML = `
+        ]),
+        draw: renderCards,
+        fail: (err) => {
+            if (!keep) showToast('Lỗi tải dashboard: ' + err.message, 'error');   // lượt Làm mới: nút tự báo
+            grid.innerHTML = `
             <div class="npp-empty">
                 <div class="npp-empty-icon">⚠️</div>
                 <div class="npp-empty-title">Không tải được dữ liệu</div>
                 <div class="npp-text-sm">${err.message}</div>
             </div>`;
-    }
+        },
+    });
 }
 
 function renderCards(d) {

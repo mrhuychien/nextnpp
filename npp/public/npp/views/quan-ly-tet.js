@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -41,17 +41,27 @@ export async function render({ container }) {
         <div class="npp-card npp-mt-3"><h3 class="npp-font-bold">NPP chủ lực CHƯA nhập Tết (cơ hội)</h3>
             <div id="npp-tet-nb" class="npp-mt-2"></div></div>
     `;
-    try {
-        const Chart = await loadChartLib();
-        const d = await api.call('npp.api.manager.tet_tracking');
-        renderKpi(d);
-        if (chart) { chart.destroy(); chart = null; }
-        renderWeek(Chart, d.weekly || []);
-        renderNotBuying(d.not_buying || []);
-    } catch (err) {
-        document.getElementById('npp-tet-kpi').innerHTML =
-            `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+    return load();
+}
+
+/** Nút Làm mới. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
+    const kpi = document.getElementById('npp-tet-kpi');
+    return loadInto(kpi, {
+        keep,
+        get: async () => [await loadChartLib(), await api.call('npp.api.manager.tet_tracking')],
+        draw: ([Chart, d]) => {
+            renderKpi(d);
+            if (chart) { chart.destroy(); chart = null; }
+            renderWeek(Chart, d.weekly || []);
+            renderNotBuying(d.not_buying || []);
+        },
+        fail: (err) => {
+            kpi.innerHTML = `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        },
+    });
 }
 
 function renderKpi(d) {

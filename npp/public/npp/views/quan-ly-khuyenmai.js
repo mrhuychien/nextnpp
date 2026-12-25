@@ -1,12 +1,12 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto, allParts } from '../lib/dom.js';
 import { formatNumber, formatVNDShort, formatDate, escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
-import { showModal, closeModal } from '../components/modal.js';
+import { showModal, closeModal, modalRun } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { renderPointsMap } from '../components/map.js';
 import { galleryHtml } from '../components/lightbox.js';   // bấm ảnh → xem to (delegated) + lưới nhiều ảnh
-import { paged } from '../components/data-table.js';
+import { paged, keepPages } from '../components/data-table.js';
 import {
     payoutSectionHtml, bindPayoutSection, payoutKpiHtml, progressTableHtml, payoutListTable,
     payStatusOptions, payOwnerOptions, payOwnerValid, filterPayRows, payErrText, PAY_STATUS,
@@ -50,7 +50,6 @@ let _payNpp = '';         // lọc NPP (customer, '' = mọi NPP) — server-sid
 let _payPrograms = [];    // option chương trình (lấy từ lần tải KHÔNG lọc chương trình)
 let _payNpps = [];        // option NPP [{v, label, n}] dựng từ rows (lần tải KHÔNG lọc NPP)
 let _payf = { status: '', owner: '', q: '' };   // lọc danh sách (client-side)
-let _paySeq = 0;          // chống response cũ ghi đè
 let _boxSeq = 0;          // modal trả thưởng / mục Trả thưởng trong modal lượt: bỏ kết quả nếu modal đã đổi
 
 // Điều hướng giữa các modal lồng nhau: mỗi hàm mở modal nhận thêm `back` — một
@@ -93,39 +92,56 @@ export async function render({ container }) {
         <div id="km-content"><div class="npp-skeleton" style="height:300px;"></div></div>
     `;
     document.querySelectorAll('#km-subtabs a').forEach((a) => a.addEventListener('click', () => switchTab(a.dataset.t)));
-    switchTab('cd');
+    return switchTab('cd');
 }
 
 function switchTab(t) {
     _tab = t;
     document.querySelectorAll('#km-subtabs a').forEach((a) => a.classList.toggle('npp-active', a.dataset.t === t));
-    loadTab(t);
+    return loadTab(t);
 }
 
-const STALE = {};         // loadTab: response của lần tải cũ (đã sang tab/lọc khác) → bỏ, không đè nội dung mới
-let _tabSeq = 0;
-async function loadTab(t) {
+let _reload = null;       // nạp lại ĐÚNG thứ đang hiện ở #km-content (1 sub-tab, hoặc 1 chương trình đang mở)
+
+/** Nút Làm mới: tab / chương trình đang mở, bộ lọc, trang đang xem, nhóm NPP đang xổ giữ nguyên. */
+export const refresh = () => _reload();
+
+const TAB_LOAD = {        // sub-tab → [hỏi máy chủ, vẽ]
+    cd:  [() => api.call('npp.api.promo_admin.pending_participations'), renderPending],
+    ct:  [() => api.call('npp.api.promo_admin.programs'), renderPrograms],
+    tt:  [() => api.call('npp.api.promo_admin.payout_progress', { program: _payProg || undefined, customer: _payNpp || undefined }), renderPayout],
+    anh: [() => api.call('npp.api.promo_admin.photo_refresh', { month: _photoMonth }), renderPhoto],
+    tc:  [() => api.call('npp.api.promo_admin.rejected_participations'), renderRejected],
+    db:  [() => api.call('npp.api.promo_admin.points_by_npp'), renderPoints],
+    nv:  [() => api.call('npp.api.promo_admin.staff_by_npp'), renderStaff],
+};
+function loadTab(t, keep = false) {
+    _reload = () => loadTab(t, true);
+    const [get, draw] = TAB_LOAD[t];
+    return loadContent({ keep, get, draw });
+}
+
+// Mọi lượt nạp vào #km-content đi qua đây → lượt cũ (đã sang tab / bộ lọc / chương trình khác) về muộn thì bỏ.
+// draw() trả Promise nếu còn phần phụ tải tiếp.
+async function loadContent({ keep, get, draw }) {
     const c = document.getElementById('km-content');
-    if (!c) return;
-    const seq = ++_tabSeq;
-    const get = async (method, args) => {
-        const d = await api.call(method, args);
-        if (seq !== _tabSeq) throw STALE;
-        return d;
-    };
-    c.innerHTML = '<div class="npp-skeleton" style="height:300px;"></div>';
-    try {
-        if (t === 'cd') return renderPending(await get('npp.api.promo_admin.pending_participations'));
-        if (t === 'ct') return renderPrograms(await get('npp.api.promo_admin.programs'));
-        if (t === 'tt') return await loadPayout();
-        if (t === 'anh') return renderPhoto(await get('npp.api.promo_admin.photo_refresh', { month: _photoMonth }));
-        if (t === 'tc') return renderRejected(await get('npp.api.promo_admin.rejected_participations'));
-        if (t === 'db') return renderPoints(await get('npp.api.promo_admin.points_by_npp'));
-        if (t === 'nv') return renderStaff(await get('npp.api.promo_admin.staff_by_npp'));
-    } catch (err) {
-        if (err === STALE || seq !== _tabSeq) return;
-        c.innerHTML = errBox(err && err.message);
-    }
+    if (c && !keep) c.innerHTML = '<div class="npp-skeleton" style="height:300px;"></div>';
+    let more = null;
+    const main = await loadInto(c, {
+        keep, get,
+        draw: (d) => { if (keep) keepPlace(c, () => { more = draw(d); }); else more = draw(d); },
+        fail: (err) => { c.innerHTML = errBox(err && err.message); },
+    });
+    return main ? allParts([main, more]) : main;
+}
+
+// Làm mới: danh sách dài vẫn ở trang đang xem, nhóm NPP đang xổ vẫn xổ (khớp theo tên — thứ tự nhóm có thể đổi).
+function keepPlace(c, draw) {
+    const name = (h) => h.querySelector('h3').textContent.replace(/^[▸▾]\s*/, '');
+    const heads = () => [...c.querySelectorAll('.km-grp-head')];
+    const open = new Set(heads().filter((h) => !h.nextElementSibling.hidden).map(name));
+    keepPages(c, draw);
+    heads().forEach((h) => { if (open.has(name(h))) h.click(); });
 }
 
 // ─── Cần duyệt ────────────────────────────────────────────────────────────
@@ -134,14 +150,13 @@ function renderPending(rows) {
     if (!rows.length) {
         c.innerHTML = '<div class="npp-empty" id="km-empty"><div class="npp-empty-icon">✅</div><div class="npp-empty-title">Không có điểm bán nào cần duyệt</div><div class="npp-text-sm npp-text-muted">Tất cả lượt tham gia đã được duyệt/từ chối — hoặc chưa có lượt nào.</div></div>';
         // Chẩn đoán: hiển thị tổng lượt + phân bố trạng thái để biết vì sao rỗng.
-        api.call('npp.api.promo_admin.state_summary').then((s) => {
-            const el = document.getElementById('km-empty');
-            if (!el || !s) return;
+        const el = document.getElementById('km-empty');
+        return api.call('npp.api.promo_admin.state_summary').then((s) => {
+            if (!el.isConnected || !s) return;
             const parts = Object.entries(s.by_state || {}).map(([k, v]) => `${escapeHtml(k)}: ${formatNumber(v)}`).join(' · ');
             el.insertAdjacentHTML('beforeend',
                 `<div class="npp-text-sm npp-text-muted npp-mt-2">Tổng ${formatNumber(s.total)} lượt tham gia${parts ? ` (${parts})` : ''} · ${formatNumber(s.points)} điểm bán · ${formatNumber(s.programs)} chương trình</div>`);
         }).catch(() => {});
-        return;
     }
     c.innerHTML = `<div class="npp-card"><div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap" style="gap:6px;">
             <h3 class="npp-font-bold">Điểm bán cần duyệt (${rows.length})</h3>${xlBtn('km-xl-cd', 'danh sách cần duyệt')}</div>
@@ -162,8 +177,11 @@ function renderPending(rows) {
 
 async function participationModal(name, back) {
     showModal({ title: 'Đang tải…', body: '<div class="npp-skeleton" style="height:240px;"></div>' });
+    const live = modalRun();
+    let d;
     try {
-        const d = await api.call('npp.api.promo_admin.participation_detail', { name });
+        d = await api.call('npp.api.promo_admin.participation_detail', { name });
+        if (!live()) return;             // đã đóng / mở hộp khác trong lúc tải
         const p = d.participation || {}, pt = d.point || {}, pg = d.program || {};
         const pending = !['Đã duyệt', 'Từ chối'].includes(p.workflow_state);  // chưa quyết định → cho Duyệt/Từ chối
         const rejected = p.workflow_state === 'Từ chối';                       // đã từ chối → cho Duyệt lại
@@ -207,6 +225,7 @@ async function participationModal(name, back) {
         if (pl) pl.addEventListener('click', () => pointDetailModal(p.display_point, () => participationModal(name, back)));
         if (approved) loadPayBox(name, tok, pt.point_name || p.display_point || name, () => participationModal(name, back));
     } catch (err) {
+        if (!d && !live()) return;       // hỏng sau khi đã đóng hộp
         showModal({ title: '⚠️ Lỗi', body: errBox(err && err.message) });
     }
 }
@@ -252,77 +271,80 @@ function renderPrograms(rows) {
     bindXl('km-xl-ct', () => ({ base: 'ChuongTrinh', sheets: [{ name: 'Chương trình', columns: programColumns(true), rows }] }));
 }
 
-async function programDetail(program) {
+function programDetail(program, keep = false) {
+    _reload = () => programDetail(program, true);
+    return loadContent({
+        keep,
+        get: () => api.call('npp.api.promo_admin.program_detail', { program }),
+        draw: (d) => drawProgram(program, d),
+    });
+}
+
+function drawProgram(program, d) {
     const c = document.getElementById('km-content');
-    c.innerHTML = '<div class="npp-skeleton" style="height:300px;"></div>';
-    try {
-        const d = await api.call('npp.api.promo_admin.program_detail', { program });
-        const pg = d.program || {}, cov = d.coverage || {}, t = d.totals || {};
-        const pgPts = (d.points || []).map((p) => ({
-            lat: p.latitude, lng: p.longitude, color: p.approved ? '#10b981' : '#f59e0b',
-            html: `<strong>${escapeHtml(p.name || '')}</strong><br><span style="color:#64748b;">${escapeHtml(p.npp || '')}</span>`
-                + `${p.address_line ? `<br>${escapeHtml(p.address_line)}` : ''}<br>${p.approved ? '🟢 Đã duyệt' : '🟠 Chờ duyệt'}`,
-        }));
-        const pgWithGps = pgPts.filter((p) => p.lat && p.lng).length;
-        _pgStaff = d.by_staff || [];
-        const partGroups = d.participants_by_npp || [];
-        const partsHtml = partGroups.length
-            ? `<div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap npp-mt-3" style="gap:6px;">
-                   <h3 class="npp-font-bold">Điểm bán tham gia (${formatNumber(t.participations || 0)}) — theo NPP</h3>${xlBtn('km-xl-pg', 'danh sách tham gia chương trình')}</div>
-               <p class="npp-text-sm npp-text-muted">Bấm NPP để xổ danh sách; bấm 1 điểm để xem chi tiết + ảnh chương trình.</p>`
-              + partGroups.map((g, gi) => groupCard('pg' + gi, escapeHtml(g.customer_name), `${g.approved}/${g.items.length} đã duyệt`,
-                  `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Điểm bán</th><th>Nhân viên</th><th class="npp-text-center">Trạng thái</th><th>Ngày</th></tr></thead>
-                      <tbody>${g.items.map((x) => `<tr class="km-prow" data-n="${escapeHtml(x.name)}" style="cursor:pointer;"><td data-label="Điểm bán"><strong>${escapeHtml(x.point_name)}</strong></td><td data-label="Nhân viên" class="npp-text-sm">${escapeHtml(x.staff || '—')}</td><td data-label="Trạng thái" class="npp-text-center"><span class="npp-badge npp-badge-${WF_BADGE[x.workflow_state] || 'muted'}">${escapeHtml(x.workflow_state || '—')}</span></td><td data-label="Ngày" class="npp-text-sm">${x.date ? formatDate(x.date) : ''}</td></tr>`).join('')}</tbody></table></div>`)).join('')
-            : '';
-        c.innerHTML = html`
-            <a href="javascript:void(0)" id="km-back" class="npp-link">← Quay lại danh sách chương trình</a>
-            <div class="npp-card npp-mt-2">
-                <div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap" style="gap:6px;">
-                    <h3 class="npp-font-bold">${escapeHtml(pg.program_name || '')}</h3>
-                    <span class="npp-badge npp-badge-${STATUS_BADGE[pg.status] || 'muted'}">${escapeHtml(pg.status || '')}</span>
-                </div>
-                <div class="npp-text-sm npp-text-muted npp-mt-1">${pg.start_date ? formatDate(pg.start_date) : ''}${pg.end_date ? ' → ' + formatDate(pg.end_date) : ''}${pg.budget ? ' · NS ' + formatVNDShort(pg.budget) : ''}${pg.reward_per_point ? ' · ' + formatNumber(pg.reward_per_point) + 'đ/điểm' : ''}</div>
+    const pg = d.program || {}, cov = d.coverage || {}, t = d.totals || {};
+    const pgPts = (d.points || []).map((p) => ({
+        lat: p.latitude, lng: p.longitude, color: p.approved ? '#10b981' : '#f59e0b',
+        html: `<strong>${escapeHtml(p.name || '')}</strong><br><span style="color:#64748b;">${escapeHtml(p.npp || '')}</span>`
+            + `${p.address_line ? `<br>${escapeHtml(p.address_line)}` : ''}<br>${p.approved ? '🟢 Đã duyệt' : '🟠 Chờ duyệt'}`,
+    }));
+    const pgWithGps = pgPts.filter((p) => p.lat && p.lng).length;
+    _pgStaff = d.by_staff || [];
+    const partGroups = d.participants_by_npp || [];
+    const partsHtml = partGroups.length
+        ? `<div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap npp-mt-3" style="gap:6px;">
+               <h3 class="npp-font-bold">Điểm bán tham gia (${formatNumber(t.participations || 0)}) — theo NPP</h3>${xlBtn('km-xl-pg', 'danh sách tham gia chương trình')}</div>
+           <p class="npp-text-sm npp-text-muted">Bấm NPP để xổ danh sách; bấm 1 điểm để xem chi tiết + ảnh chương trình.</p>`
+          + partGroups.map((g, gi) => groupCard('pg' + gi, escapeHtml(g.customer_name), `${g.approved}/${g.items.length} đã duyệt`,
+              `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Điểm bán</th><th>Nhân viên</th><th class="npp-text-center">Trạng thái</th><th>Ngày</th></tr></thead>
+                  <tbody>${g.items.map((x) => `<tr class="km-prow" data-n="${escapeHtml(x.name)}" style="cursor:pointer;"><td data-label="Điểm bán"><strong>${escapeHtml(x.point_name)}</strong></td><td data-label="Nhân viên" class="npp-text-sm">${escapeHtml(x.staff || '—')}</td><td data-label="Trạng thái" class="npp-text-center"><span class="npp-badge npp-badge-${WF_BADGE[x.workflow_state] || 'muted'}">${escapeHtml(x.workflow_state || '—')}</span></td><td data-label="Ngày" class="npp-text-sm">${x.date ? formatDate(x.date) : ''}</td></tr>`).join('')}</tbody></table></div>`)).join('')
+        : '';
+    c.innerHTML = html`
+        <a href="javascript:void(0)" id="km-back" class="npp-link">← Quay lại danh sách chương trình</a>
+        <div class="npp-card npp-mt-2">
+            <div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap" style="gap:6px;">
+                <h3 class="npp-font-bold">${escapeHtml(pg.program_name || '')}</h3>
+                <span class="npp-badge npp-badge-${STATUS_BADGE[pg.status] || 'muted'}">${escapeHtml(pg.status || '')}</span>
             </div>
-            <div class="npp-kpi-grid npp-mt-3">
-                <div class="npp-kpi-card"><div class="npp-kpi-label">Chờ duyệt</div><div class="npp-kpi-value warning">${formatNumber(t.pending || 0)}</div></div>
-                <div class="npp-kpi-card"><div class="npp-kpi-label">Đã duyệt</div><div class="npp-kpi-value">${formatNumber(t.approved || 0)}</div></div>
-                <div class="npp-kpi-card"><div class="npp-kpi-label">Độ phủ</div><div class="npp-kpi-value">${(cov.pct || 0).toFixed(0)}%</div><div class="npp-kpi-sub">${cov.approved_points || 0}/${cov.total_active || 0} điểm</div></div>
-                <div class="npp-kpi-card"><div class="npp-kpi-label">Độ mở (điểm mới)</div><div class="npp-kpi-value">${formatNumber(d.new_points || 0)}</div><div class="npp-kpi-sub">mở trong kỳ CT</div></div>
+            <div class="npp-text-sm npp-text-muted npp-mt-1">${pg.start_date ? formatDate(pg.start_date) : ''}${pg.end_date ? ' → ' + formatDate(pg.end_date) : ''}${pg.budget ? ' · NS ' + formatVNDShort(pg.budget) : ''}${pg.reward_per_point ? ' · ' + formatNumber(pg.reward_per_point) + 'đ/điểm' : ''}</div>
+        </div>
+        <div class="npp-kpi-grid npp-mt-3">
+            <div class="npp-kpi-card"><div class="npp-kpi-label">Chờ duyệt</div><div class="npp-kpi-value warning">${formatNumber(t.pending || 0)}</div></div>
+            <div class="npp-kpi-card"><div class="npp-kpi-label">Đã duyệt</div><div class="npp-kpi-value">${formatNumber(t.approved || 0)}</div></div>
+            <div class="npp-kpi-card"><div class="npp-kpi-label">Độ phủ</div><div class="npp-kpi-value">${(cov.pct || 0).toFixed(0)}%</div><div class="npp-kpi-sub">${cov.approved_points || 0}/${cov.total_active || 0} điểm</div></div>
+            <div class="npp-kpi-card"><div class="npp-kpi-label">Độ mở (điểm mới)</div><div class="npp-kpi-value">${formatNumber(d.new_points || 0)}</div><div class="npp-kpi-sub">mở trong kỳ CT</div></div>
+        </div>
+        <div class="npp-card npp-mt-3">
+            <div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap" style="gap:6px;">
+                <h3 class="npp-font-bold">Bản đồ điểm bán tham gia</h3>
+                <span class="npp-text-sm npp-text-muted">${pgWithGps}/${(d.points || []).length} điểm có toạ độ</span>
             </div>
-            <div class="npp-card npp-mt-3">
-                <div class="npp-flex npp-justify-between npp-items-center npp-flex-wrap" style="gap:6px;">
-                    <h3 class="npp-font-bold">Bản đồ điểm bán tham gia</h3>
-                    <span class="npp-text-sm npp-text-muted">${pgWithGps}/${(d.points || []).length} điểm có toạ độ</span>
-                </div>
-                <div id="km-pgmap" class="npp-map-wrap"></div>
-                <div class="npp-map-legend"><span><i style="background:#10b981;"></i>Đã duyệt</span><span><i style="background:#f59e0b;"></i>Chờ duyệt</span></div>
+            <div id="km-pgmap" class="npp-map-wrap"></div>
+            <div class="npp-map-legend"><span><i style="background:#10b981;"></i>Đã duyệt</span><span><i style="background:#f59e0b;"></i>Chờ duyệt</span></div>
+        </div>
+        <div class="npp-card npp-mt-3"><h3 class="npp-font-bold">Điểm bán cần duyệt (${(d.pending || []).length})</h3>
+            ${(d.pending || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Điểm bán</th><th>NPP</th><th>Nhân viên</th><th>Trạng thái</th><th>Ngày</th></tr></thead>
+                <tbody>${d.pending.map((x) => `<tr class="km-prow" data-n="${escapeHtml(x.name)}" style="cursor:pointer;"><td data-label="Điểm bán"><strong>${escapeHtml(x.point_name)}</strong></td><td data-label="NPP">${escapeHtml(x.npp || '—')}</td><td data-label="Nhân viên" class="npp-text-sm">${escapeHtml(x.staff || '—')}</td><td data-label="Trạng thái"><span class="npp-badge npp-badge-${WF_BADGE[x.workflow_state] || 'muted'}">${escapeHtml(x.workflow_state || '—')}</span></td><td data-label="Ngày" class="npp-text-sm">${x.modified ? formatDate(x.modified) : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<div class="npp-text-muted npp-mt-2">Không có lượt cần duyệt 🎉</div>'}
+        </div>
+        ${partsHtml}
+        <div class="npp-grid-2 npp-mt-3">
+            <div class="npp-card"><h3 class="npp-font-bold">Tiến độ theo NPP</h3>
+                ${(d.by_npp || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>NPP</th><th class="npp-text-end">Duyệt/Tham gia</th><th class="npp-text-end">Độ phủ</th></tr></thead>
+                    <tbody>${d.by_npp.map((x) => `<tr><td data-label="NPP">${escapeHtml(x.customer_name)}</td><td data-label="Duyệt" class="npp-text-end">${formatNumber(x.approved)}/${formatNumber(x.total)}</td><td data-label="Độ phủ" class="npp-text-end">${x.approved_points}/${x.active_points} (${(x.coverage_pct || 0).toFixed(0)}%)</td></tr>`).join('')}</tbody></table></div>` : '<div class="npp-text-muted npp-mt-2">—</div>'}
             </div>
-            <div class="npp-card npp-mt-3"><h3 class="npp-font-bold">Điểm bán cần duyệt (${(d.pending || []).length})</h3>
-                ${(d.pending || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Điểm bán</th><th>NPP</th><th>Nhân viên</th><th>Trạng thái</th><th>Ngày</th></tr></thead>
-                    <tbody>${d.pending.map((x) => `<tr class="km-prow" data-n="${escapeHtml(x.name)}" style="cursor:pointer;"><td data-label="Điểm bán"><strong>${escapeHtml(x.point_name)}</strong></td><td data-label="NPP">${escapeHtml(x.npp || '—')}</td><td data-label="Nhân viên" class="npp-text-sm">${escapeHtml(x.staff || '—')}</td><td data-label="Trạng thái"><span class="npp-badge npp-badge-${WF_BADGE[x.workflow_state] || 'muted'}">${escapeHtml(x.workflow_state || '—')}</span></td><td data-label="Ngày" class="npp-text-sm">${x.modified ? formatDate(x.modified) : ''}</td></tr>`).join('')}</tbody></table></div>`
-                    : '<div class="npp-text-muted npp-mt-2">Không có lượt cần duyệt 🎉</div>'}
+            <div class="npp-card"><h3 class="npp-font-bold">Tiến độ theo nhân viên</h3>
+                <p class="npp-text-sm npp-text-muted">Bấm 1 nhân viên để xem điểm bán của họ trong chương trình.</p>
+                ${(d.by_staff || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Nhân viên</th><th class="npp-text-end">Đã duyệt</th><th class="npp-text-end">Lượt</th></tr></thead>
+                    <tbody>${d.by_staff.map((x, i) => `<tr class="km-staff-row" data-i="${i}" style="cursor:pointer;"><td data-label="Nhân viên"><strong>${escapeHtml(x.full_name)}</strong><div class="npp-text-sm npp-text-muted">${escapeHtml(x.customer_name || '—')}</div></td><td data-label="Đã duyệt" class="npp-text-end"><strong style="color:var(--npp-success);">${formatNumber(x.approved)}</strong></td><td data-label="Lượt" class="npp-text-end">${formatNumber(x.total)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="npp-text-muted npp-mt-2">—</div>'}
             </div>
-            ${partsHtml}
-            <div class="npp-grid-2 npp-mt-3">
-                <div class="npp-card"><h3 class="npp-font-bold">Tiến độ theo NPP</h3>
-                    ${(d.by_npp || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>NPP</th><th class="npp-text-end">Duyệt/Tham gia</th><th class="npp-text-end">Độ phủ</th></tr></thead>
-                        <tbody>${d.by_npp.map((x) => `<tr><td data-label="NPP">${escapeHtml(x.customer_name)}</td><td data-label="Duyệt" class="npp-text-end">${formatNumber(x.approved)}/${formatNumber(x.total)}</td><td data-label="Độ phủ" class="npp-text-end">${x.approved_points}/${x.active_points} (${(x.coverage_pct || 0).toFixed(0)}%)</td></tr>`).join('')}</tbody></table></div>` : '<div class="npp-text-muted npp-mt-2">—</div>'}
-                </div>
-                <div class="npp-card"><h3 class="npp-font-bold">Tiến độ theo nhân viên</h3>
-                    <p class="npp-text-sm npp-text-muted">Bấm 1 nhân viên để xem điểm bán của họ trong chương trình.</p>
-                    ${(d.by_staff || []).length ? `<div style="overflow-x:auto;"><table class="npp-table npp-mt-2"><thead><tr><th>Nhân viên</th><th class="npp-text-end">Đã duyệt</th><th class="npp-text-end">Lượt</th></tr></thead>
-                        <tbody>${d.by_staff.map((x, i) => `<tr class="km-staff-row" data-i="${i}" style="cursor:pointer;"><td data-label="Nhân viên"><strong>${escapeHtml(x.full_name)}</strong><div class="npp-text-sm npp-text-muted">${escapeHtml(x.customer_name || '—')}</div></td><td data-label="Đã duyệt" class="npp-text-end"><strong style="color:var(--npp-success);">${formatNumber(x.approved)}</strong></td><td data-label="Lượt" class="npp-text-end">${formatNumber(x.total)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="npp-text-muted npp-mt-2">—</div>'}
-                </div>
-            </div>`;
-        document.getElementById('km-back').addEventListener('click', () => loadTab('ct'));
-        bindGroupToggles();
-        c.querySelectorAll('.km-prow').forEach((tr) => tr.addEventListener('click', () => participationModal(tr.dataset.n)));
-        c.querySelectorAll('.km-staff-row').forEach((tr) => tr.addEventListener('click', () => staffPointsModal(_pgStaff[+tr.dataset.i])));
-        bindXl('km-xl-pg', () => exportProgramDetail(program, d));
-        renderPointsMap(document.getElementById('km-pgmap'), pgPts);
-    } catch (err) {
-        c.innerHTML = errBox(err && err.message);
-    }
+        </div>`;
+    document.getElementById('km-back').addEventListener('click', () => loadTab('ct'));
+    bindGroupToggles();
+    c.querySelectorAll('.km-prow').forEach((tr) => tr.addEventListener('click', () => participationModal(tr.dataset.n)));
+    c.querySelectorAll('.km-staff-row').forEach((tr) => tr.addEventListener('click', () => staffPointsModal(_pgStaff[+tr.dataset.i])));
+    bindXl('km-xl-pg', () => exportProgramDetail(program, d));
+    renderPointsMap(document.getElementById('km-pgmap'), pgPts);
 }
 
 // Danh sách điểm bán của 1 nhân viên trong chương trình đang mở.
@@ -436,8 +458,11 @@ function renderStaff(d) {
 // ─── Modal chi tiết Điểm bán / Nhân viên ──────────────────────────────────
 async function pointDetailModal(name, back) {
     showModal({ title: 'Đang tải…', body: '<div class="npp-skeleton" style="height:220px;"></div>' });
+    const live = modalRun();
+    let d;
     try {
-        const d = await api.call('npp.api.promo_admin.point_detail', { name });
+        d = await api.call('npp.api.promo_admin.point_detail', { name });
+        if (!live()) return;
         const p = d.point || {}, st = d.stats || {}, acts = d.activity || [];
         const imgGrid = galleryHtml(d.image_groups);
         showModal({
@@ -465,14 +490,18 @@ async function pointDetailModal(name, back) {
         });
         bindBack(back);
     } catch (err) {
+        if (!d && !live()) return;       // hỏng sau khi đã đóng hộp
         showModal({ title: '⚠️ Lỗi', body: errBox(err && err.message) });
     }
 }
 
 async function staffDetailModal(name, back) {
     showModal({ title: 'Đang tải…', body: '<div class="npp-skeleton" style="height:220px;"></div>' });
+    const live = modalRun();
+    let d;
     try {
-        const d = await api.call('npp.api.promo_admin.staff_detail', { name });
+        d = await api.call('npp.api.promo_admin.staff_detail', { name });
+        if (!live()) return;
         const s = d.staff || {}, st = d.stats || {}, acts = d.activity || [];
         showModal({
             title: '👤 ' + escapeHtml(s.full_name || name),
@@ -502,6 +531,7 @@ async function staffDetailModal(name, back) {
         if (mount) mount.querySelectorAll('.km-sd-row').forEach((tr) =>
             tr.addEventListener('click', () => pointDetailModal(tr.dataset.p, () => staffDetailModal(name, back))));
     } catch (err) {
+        if (!d && !live()) return;       // hỏng sau khi đã đóng hộp
         showModal({ title: '⚠️ Lỗi', body: errBox(err && err.message) });
     }
 }
@@ -623,19 +653,6 @@ function renderRejected(rows) {
 
 // ─── Tab 💰 Trả thưởng (2 lần / lượt đã duyệt — salep doc/09) ────────────
 // Lọc chương trình + NPP ở server (bảng tiến độ đúng phạm vi lọc); lọc trạng thái / phụ trách / tìm ở client.
-async function loadPayout() {
-    const seq = ++_paySeq;
-    try {
-        const d = await api.call('npp.api.promo_admin.payout_progress', {
-            program: _payProg || undefined, customer: _payNpp || undefined,
-        });
-        if (seq !== _paySeq || _tab !== 'tt' || !document.getElementById('km-content')) return;
-        renderPayout(d || {});
-    } catch (err) {
-        if (seq !== _paySeq || _tab !== 'tt') return;   // đã sang tab khác → không đè nội dung
-        throw err;
-    }
-}
 
 // Option NPP từ rows (distributor / distributor_name), kèm số lượt — sắp theo tên
 function nppOptionsFrom(rows) {
@@ -649,10 +666,9 @@ function nppOptionsFrom(rows) {
     return [...by.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
 }
 
-function renderPayout(d) {
+function renderPayout(got) {
     const c = document.getElementById('km-content');
-    if (!c) return;
-    _pay = d;
+    const d = _pay = got || {};
     const programs = d.programs || [];
     const rows = d.rows || [];
     if (!_payProg || !_payPrograms.length) _payPrograms = programs;
@@ -746,7 +762,7 @@ function renderPayList() {
 // Sau khi ghi/xoá trả thưởng: đang ở tab Trả thưởng → tải lại ngầm (giữ bộ lọc); tab khác không cần
 function payChanged() {
     if (_tab !== 'tt') return;
-    loadPayout().catch((err) => showToast('Lỗi tải lại tiến độ: ' + payErrText(err), 'error'));
+    loadTab('tt', true).catch((err) => showToast('Lỗi tải lại tiến độ: ' + payErrText(err), 'error'));
 }
 
 // Modal trả thưởng của 1 lượt: thông tin + 2 lần (ghi / sửa / xoá — quản lý kênh, kế toán)

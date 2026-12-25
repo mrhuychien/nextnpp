@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto, newRun, allParts } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -81,44 +81,55 @@ export async function render({ container }) {
         </div>
     `;
 
-    document.getElementById('npp-ql-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
+    document.getElementById('npp-ql-period').addEventListener('change', () => loadData());
     ['npp-ql-search', 'npp-ql-f-rank', 'npp-ql-f-seg'].forEach((id) =>
         document.getElementById(id).addEventListener('input', applyFilters));
-    await loadData(3);
-    loadMatrix();   // bảng DS theo tháng — theo năm tài chính, không phụ thuộc bộ lọc kỳ
+    const live = newRun(container);
+    const main = await loadData();
+    if (!live()) return null;              // đã sang màn khác, hoặc nút Làm mới đã nạp lại cả màn → không gọi tiếp
+    return allParts([main, loadMatrix()]); // bảng DS theo tháng — theo năm tài chính, không phụ thuộc bộ lọc kỳ
+}
+
+/** Nút Làm mới: nạp lại đúng kỳ đang chọn; ô tìm + bộ lọc nằm ở khung nên còn nguyên. */
+export function refresh({ container }) {
+    newRun(container);
+    return allParts([loadData(true), loadMatrix(true)]);
 }
 
 // Bảng doanh số từng NPP theo từng tháng (năm tài chính). Tải 1 lần, độc lập với
 // dropdown kỳ ở trên (kỳ chỉ ảnh hưởng KPI/biểu đồ).
-async function loadMatrix() {
+function loadMatrix(keep = false) {
     const root = document.getElementById('npp-ql-matrix');
-    if (!root) return;
-    try {
-        const d = await api.call('npp.api.manager.sales_matrix');
-        root.innerHTML = salesMatrixHtml(d, { showKpis: false, title: 'Doanh số từng NPP theo tháng', showMeta: true });
-    } catch (err) {
-        root.innerHTML = `<div class="npp-card"><div class="npp-text-muted">Không tải được bảng doanh số tháng: ${escapeHtml(err.message)}</div></div>`;
-    }
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.sales_matrix'),
+        draw: (d) => { root.innerHTML = salesMatrixHtml(d, { showKpis: false, title: 'Doanh số từng NPP theo tháng', showMeta: true }); },
+        fail: (err) => { root.innerHTML = `<div class="npp-card"><div class="npp-text-muted">Không tải được bảng doanh số tháng: ${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
-async function loadData(months) {
-    try {
-        const Chart = await loadChartLib();
-        const data = await api.call('npp.api.manager.overview', { months });
-        _rows = data.customers || [];
-        renderKpis(data);
-        renderRisk(data.risk || {});
-        renderSeg(data.segments || {});
-        renderConc(data.concentration || {});
-        charts.forEach((c) => c.destroy());
-        charts = [];
-        renderCharts(Chart, data);
-        applyFilters();
-    } catch (err) {
-        document.getElementById('npp-ql-kpis').innerHTML =
-            `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-        document.getElementById('npp-ql-table').innerHTML = '';
-    }
+function loadData(keep = false) {
+    const months = parseInt(document.getElementById('npp-ql-period').value, 10) || 3;
+    const kpis = document.getElementById('npp-ql-kpis');
+    return loadInto(kpis, {
+        keep,
+        get: async () => [await loadChartLib(), await api.call('npp.api.manager.overview', { months })],
+        draw: ([Chart, data]) => {
+            _rows = data.customers || [];
+            renderKpis(data);
+            renderRisk(data.risk || {});
+            renderSeg(data.segments || {});
+            renderConc(data.concentration || {});
+            charts.forEach((c) => c.destroy());
+            charts = [];
+            renderCharts(Chart, data);
+            applyFilters();
+        },
+        fail: (err) => {
+            kpis.innerHTML = `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+            document.getElementById('npp-ql-table').innerHTML = '';
+        },
+    });
 }
 
 function pct(v) {

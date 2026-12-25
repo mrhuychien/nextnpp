@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -28,13 +28,20 @@ export async function render({ container }) {
         ${nav('al')}
         <div id="npp-ac-body"><div class="npp-skeleton" style="height:280px;"></div></div>
     `;
-    try {
-        const d = await api.call('npp.api.manager.action_center');
-        renderRows(d.rows || []);
-    } catch (err) {
-        document.getElementById('npp-ac-body').innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+    return load();
+}
+
+/** Nút Làm mới. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
+    const body = document.getElementById('npp-ac-body');
+    return loadInto(body, {
+        keep,
+        get: () => api.call('npp.api.manager.action_center'),
+        draw: (d) => renderRows(d.rows || []),
+        fail: (err) => { body.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
 function renderRows(rows) {

@@ -98,6 +98,21 @@ export function paged({ rows, render, pageSize = 10, onDraw = null }) {
     return `<div class="npp-paged" data-pt="${id}">${ptInner(id)}</div>`;
 }
 
+/** Nút Làm mới: chạy draw() (vẽ lại các danh sách chia trang trong `root`) mà mỗi danh sách vẫn đứng ở
+ *  trang đang xem — khớp theo id của khung bao danh sách; danh sách ngắn đi thì về trang cuối. */
+export function keepPages(root, draw) {
+    const lists = () => [...root.querySelectorAll('[data-pt]')].map((el) =>
+        ({ el, box: el.parentElement.closest('[id]').id, st: PT_REG.get(el.dataset.pt) })).filter((x) => x.st);
+    const at = new Map(lists().map((x) => [x.box, x.st.page]));
+    draw();
+    lists().forEach(({ el, box, st }) => {
+        const page = Math.min(at.get(box) || 0, Math.ceil(st.rows.length / st.pageSize) - 1);
+        if (page <= 0) return;
+        st.page = page;
+        el.innerHTML = ptInner(el.dataset.pt);
+    });
+}
+
 // Delegation 1 LẦN khi module nạp — nút ‹ › sống dù bảng nằm sâu trong innerHTML/modal
 document.addEventListener('click', (e) => {
     const prev = e.target.closest('[data-pt-prev]');

@@ -1,11 +1,11 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto, allParts } from '../lib/dom.js';
 import { formatDate, formatDateTime, formatNumber, escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
 import { showModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { paged } from '../components/data-table.js';
+import { paged, keepPages } from '../components/data-table.js';
 import { renderPointsMap, refreshMap } from '../components/map.js';
 import { renderQR } from '../components/qr.js';
 import { galleryHtml } from '../components/lightbox.js';   // bấm ảnh → xem to (delegated) + lưới nhiều ảnh
@@ -44,11 +44,9 @@ const PAY_EP = {                  // endpoint trả thưởng phía chủ NPP (c
 
 let _staff = [];
 let _points = [];
-let _tab = 'nv';                  // tab đang mở — refresh() sau thao tác vẽ lại ĐÚNG tab này
-let _ovSeq = 0;                   // chống response cũ ghi đè (npp_overview)
+let _tab = 'nv';                  // tab đang mở — loadOverview() sau thao tác vẽ lại ĐÚNG tab này
 let _parts = [];                  // lượt tham gia của chương trình đang chọn
 let _partsProg = '';
-let _partsSeq = 0;
 let _partsReady = false;          // _parts đã khớp _partsProg (false khi đang tải) — chặn xuất Excel dữ liệu cũ
 let _programs = [];               // npp_overview.programs (sheet "Chương trình" + thưởng/điểm khi xuất)
 let _customer = '';               // npp_overview.customer (dự phòng nhãn phạm vi tên file Excel)
@@ -67,7 +65,6 @@ let _pay = null;                  // payout_progress đang xem {totals, programs
 let _payFor = null;               // chương trình của _pay ('' = tất cả) — cache chỉ dùng khi khớp _payProg
 let _payProg = '';                // tab Trả thưởng: chương trình đang lọc ('' = tất cả)
 let _payPrograms = [];            // danh sách chương trình cho select (lấy từ lần tải KHÔNG lọc chương trình)
-let _paySeq = 0;                  // chống response cũ ghi đè (payout_progress)
 let _payLoaded = false;           // tab Trả thưởng đã tải sau lần renderBody gần nhất
 let _payf = {};                   // bộ lọc Trả thưởng {status, owner, q}
 
@@ -206,38 +203,51 @@ export async function render({ container, query }) {
     `;
     // Thanh thao tác nằm TRONG view → rời view là mất theo; onclick gán 1 lần (sống qua refresh)
     document.getElementById('npp-km-bulk').onclick = onBulkClick;
-    await refresh();
+    return loadAll();
 }
 
-async function refresh() {
+/** Nút Làm mới: tab, bộ lọc, dòng đã chọn, trang đang xem giữ nguyên. */
+export const refresh = () => loadAll(true);
+
+// Xong khi MỌI phần đã vẽ (khung + danh sách tham gia + tab Trả thưởng nếu đang mở).
+async function loadAll(keep = false) {
+    const { main, parts } = await loadOverview(keep);
+    return main ? allParts([main, ...parts]) : main;
+}
+
+// Nạp npp_overview rồi vẽ lại cả khung. Xong khi khung đã vẽ — `parts` là các phần còn đang tải tiếp.
+// Sau mỗi thao tác (thêm NV, chuyển điểm…) gọi thẳng hàm này.
+async function loadOverview(keep = false) {
     const body = document.getElementById('npp-km-body');
-    if (!body) return;
     // Lần đầu / sau lỗi → skeleton; các lần sau giữ nội dung cũ tới khi có dữ liệu mới (không nháy, giữ vị trí cuộn)
-    if (!document.getElementById('npp-km-tabs')) body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
+    if (body && !document.getElementById('npp-km-tabs')) body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
     _hist = null;
-    const seq = ++_ovSeq;
-    try {
-        const d = await api.call('npp.api.promo.npp_overview');
-        if (seq !== _ovSeq || !document.getElementById('npp-km-body')) return;
-        renderBody(d);
-        loadParticipations(_partsProg);
-    } catch (err) {
-        if (seq !== _ovSeq) return;
-        const msg = errText(err);
-        const hint = msg.includes(SALEP_OLD) ? escapeHtml(msg)
-            : (/salep|module Khuyến/i.test(msg)
-                ? 'Site chưa cài module Khuyến mại (salep).'
-                : (/custom_customer|chưa.*gán|not.*customer/i.test(msg)
-                    ? 'Tài khoản chưa gán Nhà phân phối (Customer).'
-                    : escapeHtml(msg)));
-        const el = document.getElementById('npp-km-body');
-        if (el) el.innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">🎁</div><div class="npp-empty-title">Chưa tải được dữ liệu khuyến mại</div><div class="npp-text-sm npp-text-muted">${hint}</div></div>`;
-        updateBulkBar();
-    }
+    let parts = [];
+    const main = await loadInto(body, {
+        keep,
+        get: () => api.call('npp.api.promo.npp_overview'),
+        draw: (d) => {
+            const redraw = () => { parts = [renderBody(d, keep), loadParticipations(_partsProg, keep)]; };
+            if (keep) keepPages(body, redraw); else redraw();
+        },
+        fail: (err) => {
+            const msg = errText(err);
+            const hint = msg.includes(SALEP_OLD) ? escapeHtml(msg)
+                : (/salep|module Khuyến/i.test(msg)
+                    ? 'Site chưa cài module Khuyến mại (salep).'
+                    : (/custom_customer|chưa.*gán|not.*customer/i.test(msg)
+                        ? 'Tài khoản chưa gán Nhà phân phối (Customer).'
+                        : escapeHtml(msg)));
+            body.innerHTML =
+                `<div class="npp-empty"><div class="npp-empty-icon">🎁</div><div class="npp-empty-title">Chưa tải được dữ liệu khuyến mại</div><div class="npp-text-sm npp-text-muted">${hint}</div></div>`;
+            updateBulkBar();
+        },
+    });
+    return { main, parts };
 }
 
-function renderBody(d) {
+// Trả lượt tải tab Trả thưởng nếu đang đứng ở tab đó (null = không tải gì thêm).
+function renderBody(d, keep) {
     const t = d.totals || {};
     const programs = d.programs || [];
     const points = d.points || [];
@@ -249,7 +259,7 @@ function renderBody(d) {
     _customer = d.customer || '';
     if (!ownerValid(_pf.owner)) _pf.owner = '';
     if (!ownerValid(_cf.owner)) _cf.owner = '';
-    if (_partsProg && !programs.some((p) => p.program === _partsProg)) _partsProg = '';
+    if (_partsProg && !programs.some((p) => p.program === _partsProg)) { _partsProg = ''; _partsReady = false; }
     _payLoaded = false;   // khung tab Trả thưởng vẽ lại → tải lại khi tab hiện (switchKmTab)
     const nLeft = staff.filter((s) => s.resigned).length;
     const hid = (k) => (_tab !== k ? ' hidden' : '');
@@ -426,10 +436,10 @@ function renderBody(d) {
     bindPayFilters();
     renderStaffList();
     renderPointList();
-    switchKmTab(_tab);
+    return switchKmTab(_tab, keep);
 }
 
-function switchKmTab(t) {
+function switchKmTab(t, keep = false) {
     _tab = TABS.includes(t) ? t : 'nv';
     document.querySelectorAll('#npp-km-tabs a').forEach((a) => a.classList.toggle('npp-active', a.dataset.t === _tab));
     TABS.forEach((k) => {
@@ -441,9 +451,10 @@ function switchKmTab(t) {
         if (_partsMapDirty) drawPartsMap();
         else refreshMap(document.getElementById('npp-km-partsmap'));
     }
-    if (_tab === 'tt' && !_payLoaded) loadPayouts();   // tải khi mở tab (không tải sẵn cùng npp_overview)
+    const pay = _tab === 'tt' && !_payLoaded ? loadPayouts(keep) : null;   // tải khi mở tab (không tải sẵn cùng npp_overview)
     syncHash();
     updateBulkBar();   // thanh hàng loạt chỉ thuộc tab đang mở
+    return pay;
 }
 
 // ─── Chọn nhiều (Set ở module — sống qua phân trang) ───────────────────
@@ -570,7 +581,7 @@ async function bulkSetActive(points, active, btn) {
         showToast(`${active ? 'Đã kích hoạt' : 'Đã ngừng hoạt động'} ${formatNumber((r && r.updated) ?? points.length)} điểm bán`, 'success');
         _selPts.clear();
         updateBulkBar();
-        refresh();
+        loadOverview();
     } catch (err) {
         _bulkBusy = false;
         errToast(err);
@@ -1030,40 +1041,52 @@ function bindPartFilters() {
     });
 }
 
-async function loadParticipations(program) {
+function loadParticipations(program, keep = false) {
     const root = document.getElementById('npp-km-parts');
-    if (!root) return;
-    _partsProg = program || '';
-    _partsReady = false;
-    const seq = ++_partsSeq;
-    root.innerHTML = '<div class="npp-skeleton" style="height:160px;"></div>';
-    try {
-        const rows = await api.call('npp.api.promo.npp_participations', { program: program || undefined });
-        if (seq !== _partsSeq || !document.getElementById('npp-km-parts')) return;
-        _parts = rows || [];
-        _partsReady = true;
-        if (!ownerValid(_cf.owner)) _cf.owner = '';
-        const ownerSel = document.getElementById('npp-km-paowner');
-        if (ownerSel) ownerSel.innerHTML = ownerOptions(_parts, _cf.owner);
-        // Chạm trần → danh sách/bộ lọc/chọn tất cả chỉ trên phần mới nhất: nói rõ, gợi ý chọn 1 chương trình
-        const capped = _parts.length >= PARTS_LIMIT
-            ? `<div class="npp-note-block npp-note-internal" id="npp-km-pacap" style="margin:0 0 8px;">ℹ️ Đang hiện ${formatNumber(PARTS_LIMIT)} lượt cập nhật gần nhất${_partsProg ? ' của chương trình này' : ' — chọn 1 chương trình để xem đủ'}.</div>`
-            : '';
-        root.innerHTML = _parts.length ? `${capped}
+    if (!root) return null;
+    const prog = program || '';
+    // Làm mới: danh sách đang có của đúng chương trình này hiện ngay trên khung mới, có số mới thì thay
+    const had = keep && _partsReady && prog === _partsProg;
+    _partsProg = prog;
+    if (had) renderParts(root);
+    else {
+        _partsReady = false;
+        root.innerHTML = '<div class="npp-skeleton" style="height:160px;"></div>';
+    }
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.promo.npp_participations', { program: prog || undefined }),
+        draw: (rows) => {
+            _parts = rows || [];
+            _partsReady = true;
+            if (keep) keepPages(root, () => renderParts(root)); else renderParts(root);
+        },
+        fail: (err) => {
+            _parts = [];
+            _partsReady = true;   // lỗi → danh sách rỗng (xuất báo "Không có dòng nào"), không treo "đang tải"
+            root.innerHTML = `<div class="npp-text-muted">${escapeHtml(errText(err) || 'Lỗi')}</div>`;
+            renderPartList();
+        },
+    });
+}
+
+// Khung danh sách tham gia + select Phụ trách (từ _parts), rồi danh sách
+function renderParts(root) {
+    if (!ownerValid(_cf.owner)) _cf.owner = '';
+    const ownerSel = document.getElementById('npp-km-paowner');
+    if (ownerSel) ownerSel.innerHTML = ownerOptions(_parts, _cf.owner);
+    // Chạm trần → danh sách/bộ lọc/chọn tất cả chỉ trên phần mới nhất: nói rõ, gợi ý chọn 1 chương trình
+    const capped = _parts.length >= PARTS_LIMIT
+        ? `<div class="npp-note-block npp-note-internal" id="npp-km-pacap" style="margin:0 0 8px;">ℹ️ Đang hiện ${formatNumber(PARTS_LIMIT)} lượt cập nhật gần nhất${_partsProg ? ' của chương trình này' : ' — chọn 1 chương trình để xem đủ'}.</div>`
+        : '';
+    root.innerHTML = _parts.length ? `${capped}
             <div id="npp-km-pagps" class="npp-text-sm npp-text-muted" style="margin-bottom:6px;"></div>
             <div id="npp-km-partsmap" class="npp-map-wrap" style="margin-top:0;"></div>
             <div class="npp-map-legend"><span><i style="background:#10b981;"></i>Đã duyệt</span><span><i style="background:#f59e0b;"></i>Chờ duyệt</span><span><i style="background:#94a3b8;"></i>Từ chối</span></div>
             <div id="npp-km-palist" class="npp-mt-3"></div>
             <div class="npp-text-sm npp-text-muted npp-mt-2">Bấm 1 dòng để xem chi tiết + hình ảnh · tích ô để gán NV phụ trách điểm bán.</div>`
-            : emptyState({ icon: '📭', title: 'Chưa có điểm bán tham gia' });
-        renderPartList();
-    } catch (err) {
-        if (seq !== _partsSeq) return;
-        _parts = [];
-        _partsReady = true;   // lỗi → danh sách rỗng (xuất báo "Không có dòng nào"), không treo "đang tải"
-        root.innerHTML = `<div class="npp-text-muted">${escapeHtml(errText(err) || 'Lỗi')}</div>`;
-        renderPartList();
-    }
+        : emptyState({ icon: '📭', title: 'Chưa có điểm bán tham gia' });
+    renderPartList();
 }
 
 function renderPartList() {
@@ -1153,36 +1176,37 @@ function setPayProgram(program) {
     loadPayouts();
 }
 
-async function loadPayouts() {
+function loadPayouts(keep = false) {
     const box = document.getElementById('npp-km-ttprogress');
-    if (!box) return;
+    if (!box) return null;
     _payLoaded = true;
     const prog = _payProg;
-    const seq = ++_paySeq;
     if (_pay && _payFor === prog) renderPayouts();   // có dữ liệu cũ đúng chương trình → hiện ngay, tải lại ngầm
     else {
         box.innerHTML = '<div class="npp-skeleton" style="height:160px;"></div>';
         const list = document.getElementById('npp-km-ttlist');
         if (list) list.innerHTML = '<div class="npp-skeleton" style="height:160px;"></div>';
     }
-    try {
-        const d = await api.call('npp.api.promo.payout_progress', { program: prog || undefined }) || {};
-        if (seq !== _paySeq || !document.getElementById('npp-km-ttprogress')) return;
-        if (!prog || !_payPrograms.length) _payPrograms = d.programs || [];
-        _pay = d; _payFor = prog;
-        renderPayouts();
-    } catch (err) {
-        if (seq !== _paySeq) return;
-        _payLoaded = false;   // mở lại tab → thử lại
-        const t = errText(err);
-        const el = document.getElementById('npp-km-ttprogress');
-        if (el) el.innerHTML = t.includes(SALEP_OLD)
-            ? `<div class="npp-note-block npp-note-npp">⚠️ ${escapeHtml(t)}</div>`
-            : `<div class="npp-text-muted">Chưa tải được tiến độ trả thưởng: ${escapeHtml(t)}</div>`;
-        const list = document.getElementById('npp-km-ttlist');
-        if (list) list.innerHTML = '';
-        setResult('tt', '', false);
-    }
+    return loadInto(box, {
+        keep,
+        get: () => api.call('npp.api.promo.payout_progress', { program: prog || undefined }),
+        draw: (got) => {
+            const d = got || {};
+            if (!prog || !_payPrograms.length) _payPrograms = d.programs || [];
+            _pay = d; _payFor = prog;
+            if (keep) keepPages(document.getElementById('npp-km-tt'), renderPayouts); else renderPayouts();
+        },
+        fail: (err) => {
+            _payLoaded = false;   // mở lại tab → thử lại
+            const t = errText(err);
+            box.innerHTML = t.includes(SALEP_OLD)
+                ? `<div class="npp-note-block npp-note-npp">⚠️ ${escapeHtml(t)}</div>`
+                : `<div class="npp-text-muted">Chưa tải được tiến độ trả thưởng: ${escapeHtml(t)}</div>`;
+            const list = document.getElementById('npp-km-ttlist');
+            if (list) list.innerHTML = '';
+            setResult('tt', '', false);
+        },
+    });
 }
 
 // Vẽ select chương trình + KPI + bảng tiến độ + ô lọc (từ _pay), rồi danh sách
@@ -1373,7 +1397,7 @@ function openAssignModal(points, opts = {}) {
                 + (r.skipped ? ` · ${formatNumber(r.skipped)} điểm không đổi` : ''), 'success');
             if (onDone) onDone();
             updateBulkBar();
-            await refresh();
+            await loadOverview();
             if (after) after();
         } catch (err) {
             errToast(err);
@@ -1427,7 +1451,7 @@ function openOffboard(name, back) {
                 _selPts.clear();
                 syncHash();
             }
-            await refresh();
+            await loadOverview();
             // Đang cuộn ở danh sách NV → đưa danh sách điểm (đã lọc) lên màn hình, không đứng giữa bản đồ
             if (toNpp && _tab === 'db') document.getElementById('npp-km-ptcard')?.scrollIntoView({ block: 'start' });
         } catch (err) {
@@ -1466,7 +1490,7 @@ async function doAddSelf() {
                 <a href="/dp" class="npp-btn-primary" style="text-decoration:none;margin-top:12px;">Mở portal nhân viên /dp →</a>
                 <p class="npp-text-sm npp-text-muted npp-mt-2">Lần đăng nhập sau có thể vào thẳng /dp; bạn vẫn mở /npp bất cứ lúc nào.</p>`,
         });
-        refresh();
+        loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Tạo hồ sơ nhân viên'; }
@@ -1502,7 +1526,7 @@ async function saveStaff() {
         const r = await api.call('npp.api.promo.create_staff', { full_name, phone, email, cccd, password });
         showToast('Đã tạo nhân viên', 'success');
         showCredentials(r);
-        refresh();
+        loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Tạo nhân viên'; }
@@ -1596,7 +1620,7 @@ async function toggleStaff(s, btn) {
         await api.call('npp.api.promo.set_staff_active', { staff: s.name, active });
         closeModal();
         showToast(s.resigned ? 'Đã kích hoạt lại nhân viên' : (active ? 'Đã kích hoạt nhân viên' : 'Đã tạm dừng nhân viên'), 'success');
-        refresh();
+        loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = label; }
@@ -1819,7 +1843,7 @@ async function deleteStaff(s) {
         await api.call('npp.api.promo.delete_staff', { staff: s.name });
         closeModal();
         showToast('Đã xoá nhân viên', 'success');
-        refresh();
+        loadOverview();
     } catch (err) {
         errToast(err);
     }
@@ -1903,7 +1927,7 @@ async function savePoint(name) {
     if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu...'; }
     try {
         await api.call('npp.api.promo.update_point', { point: name, point_name, address_line, phone, is_active });
-        closeModal(); showToast('Đã cập nhật điểm bán', 'success'); refresh();
+        closeModal(); showToast('Đã cập nhật điểm bán', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Lưu'; }
@@ -1915,7 +1939,7 @@ async function deletePoint(name, label) {
     try {
         await api.call('npp.api.promo.delete_point', { point: name });
         _selPts.delete(name);
-        closeModal(); showToast('Đã xoá điểm bán', 'success'); refresh();
+        closeModal(); showToast('Đã xoá điểm bán', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
     }
@@ -1947,7 +1971,7 @@ async function saveEdit(name) {
     if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu...'; }
     try {
         await api.call('npp.api.promo.update_staff', { staff: name, full_name, phone, cccd });
-        closeModal(); showToast('Đã cập nhật nhân viên', 'success'); refresh();
+        closeModal(); showToast('Đã cập nhật nhân viên', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Lưu'; }

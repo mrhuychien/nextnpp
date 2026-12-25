@@ -19,6 +19,13 @@ node <nextnpp>/tests/bench/real_ui_lamdon.js           # trình duyệt: quản 
 node <nextnpp>/tests/bench/real_ui_tonkho.js           # trình duyệt: tồn kho trên thẻ, đặt vượt tồn → báo thiếu hàng
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_motlan.js           # trình duyệt: mở trang mỗi API gọi đúng 1 lần; chuyển màn, lùi / tiến, F5
+<cusnext>/tests/bench/reset.sh <db_name>
+node <nextnpp>/tests/bench/real_ui_roiman.js           # trình duyệt: rời màn lúc còn đang tải → màn mới còn nguyên (soát mọi màn)
+<cusnext>/tests/bench/reset.sh <db_name>
+node <nextnpp>/tests/bench/real_ui_lammoi.js           # trình duyệt: nút Làm mới hỏi lại đúng màn, giữ giỏ / ô đang gõ (soát mọi màn)
 ```
+
+`ui_chung.js` là đồ nghề chung của hai bài cuối (giữ lại / sửa / làm hỏng một lượt gọi API). Hai bài đó không cần app
+salep: màn khuyến mại chạy trên số liệu giả.
 
 Cách khai kho tính tồn (cả `npp_stock_warehouses`) được thử chung ở `<cusnext>/tests/bench/stock_config_check.py`.

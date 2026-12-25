@@ -1,10 +1,9 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 
-let _months = 1;
 let _pace = 0;   // % tiến độ kỳ vọng (số ngày đã qua / tổng số ngày kỳ)
 
 function nav(active) {
@@ -55,29 +54,38 @@ export async function render({ container }) {
             <div id="npp-tg-table" class="npp-mt-3"><div class="npp-skeleton" style="height:240px;"></div></div>
         </div>
     `;
-    document.getElementById('npp-tg-period').addEventListener('change', (e) => load(parseInt(e.target.value, 10) || 1));
+    document.getElementById('npp-tg-period').addEventListener('change', () => load());
     document.getElementById('npp-tg-fill').addEventListener('click', fillSuggestions);
     document.getElementById('npp-tg-saveall').addEventListener('click', saveAll);
     document.getElementById('npp-tg-apply').addEventListener('click', applyPaste);
-    await load(1);
+    return load();
 }
 
-async function load(months) {
-    _months = months;
-    try {
-        const d = await api.call('npp.api.manager.targets', { months });
-        _pace = d.expected_pace_pct || 0;
-        const t = d.totals || {};
-        document.getElementById('npp-tg-totals').innerHTML = html`
+/** Nút Làm mới: mục tiêu đang gõ mà chưa lưu thì giữ lại trên bảng mới. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
+    const root = document.getElementById('npp-tg-table');
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.targets', { months: parseInt(document.getElementById('npp-tg-period').value, 10) || 1 }),
+        draw: (d) => {
+            _pace = d.expected_pace_pct || 0;
+            const t = d.totals || {};
+            document.getElementById('npp-tg-totals').innerHTML = html`
             <div class="npp-kpi-card"><div class="npp-kpi-label">Tổng mục tiêu</div><div class="npp-kpi-value">${formatVNDShort(t.target || 0)}</div></div>
             <div class="npp-kpi-card"><div class="npp-kpi-label">Doanh số thực</div><div class="npp-kpi-value">${formatVNDShort(t.revenue || 0)}</div></div>
             <div class="npp-kpi-card"><div class="npp-kpi-label">% hoàn thành</div><div class="npp-kpi-value">${t.attainment_pct === null || t.attainment_pct === undefined ? '—' : t.attainment_pct.toFixed(0) + '%'}</div><div class="npp-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
         `;
-        renderTable(d.rows || []);
-    } catch (err) {
-        document.getElementById('npp-tg-table').innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+            const typed = keep ? [...root.querySelectorAll('.npp-tg-input')].filter((i) => i.value !== i.defaultValue) : [];
+            renderTable(d.rows || []);
+            typed.forEach((old) => {
+                const inp = root.querySelector(`.npp-tg-input[data-c="${CSS.escape(old.dataset.c)}"]`);
+                if (inp) inp.value = old.value;
+            });
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
 function renderTable(rows) {
@@ -90,7 +98,7 @@ function renderTable(rows) {
                     <td data-label="NPP"><strong>${escapeHtml(r.customer_name)}</strong></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                     <td data-label="Mục tiêu/tháng" style="white-space:nowrap;">
-                        <input type="number" min="0" step="1000000" class="npp-tg-input" data-c="${escapeHtml(r.customer)}" data-name="${escapeHtml((r.customer_name || '').toLowerCase().trim())}" data-orig="${r.monthly_target || 0}" data-sug="${r.suggested || 0}" value="${r.monthly_target || 0}"
+                        <input type="number" min="0" step="1000000" class="npp-tg-input" id="npp-tg-in-${escapeHtml(r.customer)}" data-c="${escapeHtml(r.customer)}" data-name="${escapeHtml((r.customer_name || '').toLowerCase().trim())}" data-orig="${r.monthly_target || 0}" data-sug="${r.suggested || 0}" value="${r.monthly_target || 0}"
                                style="width:130px;padding:6px 8px;border:1px solid var(--npp-border);border-radius:8px;background:var(--npp-surface);color:var(--npp-text);">
                         <button class="npp-tg-save" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 10px;font-size:.8rem;border:none;border-radius:8px;background:var(--npp-season-grad);color:#fff;font-weight:700;cursor:pointer;">Lưu</button>
                     </td>
@@ -135,7 +143,7 @@ async function saveAll() {
     try {
         const r = await api.call('npp.api.manager.set_targets_bulk', { data: changed });
         showToast(`Đã lưu ${r.updated} NPP`, 'success');
-        load(_months);
+        load();
     } catch (err) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
     }
@@ -168,7 +176,7 @@ async function saveTarget(customer, root) {
     try {
         await api.call('npp.api.manager.set_target', { customer, amount });
         showToast('Đã lưu mục tiêu', 'success');
-        load(_months);   // tải lại để cập nhật % đạt + tổng
+        load();          // tải lại để cập nhật % đạt + tổng
     } catch (err) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
     }
