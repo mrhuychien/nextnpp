@@ -645,10 +645,12 @@ const TESTS = {
         }
     },
     async 'bấm nhanh hai chỗ khác nhau, hay bấm lại chỗ cũ sau một lúc: không phải bấm đúp, cú nào cũng tính'() {
-        const p = await open({ height: 1600 }), mid = async (c) => { const b = await row(p, c).locator('.npp-tg-use').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-        const [b, f] = [await mid(B), await mid(F)];
-        await p.mouse.click(...b);
-        await p.mouse.move(...f);
+        const p = await open({ height: 1600 }), over = async (c) => { const b = await row(p, c).locator('.npp-tg-use').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); };
+        await input(p, A).fill('80.000');   // câu dưới ô hiện ra giữa hai cú, các dòng dưới xuống
+        await over(B);
+        await press(p, 1);
+        await p.waitForTimeout(50);
+        await over(F);
         await press(p, 2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
         same(await values(p, B, F), ['40.000.000', '6.000.000'], 'bấm "dùng" của hai dòng liền tay: điền cả hai');
         const i = await input(p, B).boundingBox(), s = await row(p, B).locator('.npp-tg-save').boundingBox();
@@ -665,7 +667,15 @@ const TESTS = {
         await p.waitForTimeout(600);
         const now = await p.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return [el.closest('tr').rowIndex, el.closest('tr').rowIndex !== document.activeElement.closest('tr').rowIndex]; }, at);
         await p.mouse.click(...at);
-        same([now[1], await p.evaluate(() => document.activeElement.closest('tr')?.rowIndex)], [true, now[0]], 'bấm lại sau 0,6 giây: vào dòng đang nằm dưới con trỏ');
+        const focused = () => p.evaluate(() => document.activeElement.closest('tr')?.rowIndex);
+        same([now[1], await focused()], [true, now[0]], 'bấm lại sau 0,6 giây: vào dòng đang nằm dưới con trỏ');
+        await p.setViewportSize({ width: 1200, height: 400 });
+        await input(p, B).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const [g, h] = [await input(p, B).boundingBox(), await input(p, D).boundingBox()];
+        await p.mouse.click(g.x + 20, g.y + 15);
+        await p.evaluate((top) => window.scrollBy({ top, behavior: 'instant' }), h.y - g.y);
+        await p.mouse.click(g.x + 20, g.y + 15);
+        same(await focused(), 4, 'bấm nhầm ô, cuộn rồi bấm ngay ô khác nằm đúng dưới con trỏ: vào ô sau');
         await p.close();
     },
     async 'điện thoại: không tràn ngang, bấm được nút Lưu'() {
