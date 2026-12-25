@@ -71,10 +71,27 @@ export async function render({ container }) {
     byId('npp-tg-apply').addEventListener('click', applyPaste);
     byId('npp-tg-table').addEventListener('click', (e) => { if (_stray && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
     _drafts.clear();
-    await load(1);
+    return load(1);
 }
 
-async function load(months) {
+/** Nút "Làm mới": hỏi lại đúng kỳ đang chọn, số chưa lưu còn nguyên như khi đổi kỳ. Khoá bảng thì ô đang đứng mất con trỏ: rời ô trước
+ *  để chốt số đang gõ dở, xong thì quay lại ô đó, trừ khi đã bấm sang chỗ khác. */
+export async function refresh() {
+    const at = _rows.find((r) => inputOf(r) === document.activeElement);
+    if (at) inputOf(at).blur();
+    let done;
+    try {
+        return done = await load(parseInt(byId('npp-tg-period').value, 10) || 1, true);
+    } finally {
+        const back = at && done !== null && document.activeElement === document.body && _rows.find((r) => r.customer === at.customer);
+        if (back) inputOf(back).focus({ preventScroll: true });
+    }
+}
+
+/** keep: làm mới. Hỏng thì bảng đang hiện dùng tiếp được, lỗi để nút "Làm mới" báo.
+ *  → true: đã vẽ · false: hỏng, bảng thành câu lỗi · null: lượt bị bỏ (có lượt mới hơn, đã rời màn). */
+async function load(months, keep = false) {
+    const old = keep && months === _months && _rows[0]?.tr.isConnected ? _rows : [];   // bảng của kỳ khác, của lần vào màn trước thì không giữ
     const my = ++_loads, table = byId('npp-tg-table'), buttons = ['npp-tg-fill', 'npp-tg-saveall', 'npp-tg-apply'].map(byId);
     const fresh = () => my === _loads && table.isConnected;
     const dim = (el, on) => { el.style.opacity = on ? 0.5 : ''; };
@@ -89,7 +106,7 @@ async function load(months) {
         _rows = [];
         _months = months;
         const d = await api.call('npp.api.manager.targets', { months });
-        if (!fresh()) return;
+        if (!fresh()) return null;
         lockTable(false);
         _pace = d.expected_pace_pct || 0;
         _revenue = d.totals?.revenue || 0;
@@ -98,11 +115,18 @@ async function load(months) {
         drawTotals();
         ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).style.cssText = ''; });
         lockButtons(false);
+        return true;
     } catch (err) {
-        if (!fresh()) return;
+        if (!fresh()) return null;
         lockTable(false);
-        ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).innerHTML = byId(id).style.cssText = ''; });   // số của kỳ trước
-        table.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        _rows = old;
+        if (old.length) lockButtons(false);
+        else {
+            ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).innerHTML = byId(id).style.cssText = ''; });   // số của kỳ trước
+            table.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        }
+        if (keep) throw err;
+        return false;
     }
 }
 

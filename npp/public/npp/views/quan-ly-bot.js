@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -29,18 +29,23 @@ export async function render({ container }) {
         </div>
         <div id="npp-bot-body"><div class="npp-skeleton" style="height:320px;"></div></div>
     `;
-    document.getElementById('npp-bot-period').addEventListener('change', (e) => load(parseInt(e.target.value, 10) || 12));
-    load(12);
+    document.getElementById('npp-bot-period').addEventListener('change', () => load());
+    return load();
 }
 
-async function load(months) {
+/** Nút Làm mới: nạp lại đúng kỳ đang chọn. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
+    const months = parseInt(document.getElementById('npp-bot-period').value, 10) || 12;
     const body = document.getElementById('npp-bot-body');
-    body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
-    try {
-        renderReport(await api.call('npp.api.manager.powder_report', { months }));
-    } catch (err) {
-        body.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+    if (!keep) body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
+    return loadInto(body, {
+        keep,
+        get: () => api.call('npp.api.manager.powder_report', { months }),
+        draw: renderReport,
+        fail: (err) => { body.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
 function cellQ(v) {

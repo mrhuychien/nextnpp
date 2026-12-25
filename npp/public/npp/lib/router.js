@@ -64,8 +64,8 @@ async function dispatch() {
 
 export function start() {
     window.addEventListener('hashchange', dispatch);
-    window.addEventListener('DOMContentLoaded', dispatch, { once: true });
-    if (document.readyState !== 'loading') dispatch();
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', dispatch, { once: true });
+    else dispatch();
 }
 
 export function currentRoute() { return parseHash(); }

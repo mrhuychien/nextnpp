@@ -1,10 +1,11 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto, newRun, allParts } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 
 let chartLib = null, charts = [], _groups = [], _months = 3, _top = [], _movers = {}, _upMode = 'abs';
 const _skuSort = { key: 'revenue', dir: -1 };
+let _drill = null;       // SKU đang mở danh sách "NPP thiếu": { code, name }
 
 async function loadChartLib() {
     if (chartLib) return chartLib;
@@ -79,10 +80,10 @@ export async function render({ container }) {
             <div id="npp-sp-ws-list" class="npp-mt-3"></div>
         </div>
     `;
-    document.getElementById('npp-sp-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
-    document.getElementById('npp-sp-ws').addEventListener('change', loadWhiteSpace);
+    document.getElementById('npp-sp-period').addEventListener('change', () => loadData());
+    document.getElementById('npp-sp-ws').addEventListener('change', () => loadWhiteSpace());
     document.getElementById('npp-sp-skusearch').addEventListener('input', renderSkuTable);
-    document.getElementById('npp-sp-slowdays').addEventListener('change', loadSlow);
+    document.getElementById('npp-sp-slowdays').addEventListener('change', () => loadSlow());
     document.querySelectorAll('.npp-sp-upmode').forEach((b) => b.addEventListener('click', () => {
         _upMode = b.dataset.mode;
         document.querySelectorAll('.npp-sp-upmode').forEach((x) => {
@@ -92,31 +93,38 @@ export async function render({ container }) {
         });
         renderMovers(_movers);
     }));
-    await loadData(3);
+    return loadData();
 }
 
-async function loadData(months) {
-    _months = months;
-    try {
-        const Chart = await loadChartLib();
-        const d = await api.call('npp.api.manager.products', { months });
-        _groups = d.groups || [];
-        charts.forEach((c) => c.destroy()); charts = [];
-        renderTop(Chart, d.top || []);
-        renderMovers(d.movers || {});
-        renderCoverage(d.coverage || []);
-        renderGroups(_groups);
-        _top = d.top || [];
-        renderSkuTable();
-        loadSlow();
-        loadDepth();
-        const sel = document.getElementById('npp-sp-ws');
-        sel.innerHTML = _groups.map((g) => `<option value="${escapeHtml(g.item_group)}">${escapeHtml(g.item_group)}</option>`).join('');
-        loadWhiteSpace();
-    } catch (err) {
-        document.getElementById('npp-sp-groups').innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+/** Nút Làm mới: nạp lại đủ các phần theo kỳ, số ngày, nhóm hàng đang chọn; ô tìm SKU + danh sách "NPP thiếu" đang mở
+ *  giữ nguyên. */
+export const refresh = () => loadData(true);
+
+async function loadData(keep = false) {
+    const months = _months = parseInt(document.getElementById('npp-sp-period').value, 10) || 3;
+    const root = document.getElementById('npp-sp-groups');
+    const main = await loadInto(root, {
+        keep,
+        get: async () => [await loadChartLib(), await api.call('npp.api.manager.products', { months })],
+        draw: ([Chart, d]) => {
+            _groups = d.groups || [];
+            charts.forEach((c) => c.destroy()); charts = [];
+            renderTop(Chart, d.top || []);
+            renderMovers(d.movers || {});
+            renderCoverage(d.coverage || [], keep);
+            renderGroups(_groups);
+            _top = d.top || [];
+            renderSkuTable();
+            const sel = document.getElementById('npp-sp-ws');
+            const picked = sel.value;
+            sel.innerHTML = _groups.map((g) => `<option value="${escapeHtml(g.item_group)}">${escapeHtml(g.item_group)}</option>`).join('');
+            if (keep && _groups.some((g) => g.item_group === picked)) sel.value = picked;
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
+    if (!main) return main;
+    return allParts([main, loadSlow(keep), loadDepth(keep), loadWhiteSpace(keep),
+                     _drill && drillCoverage(_drill.code, _drill.name, true)]);
 }
 
 function renderTop(Chart, top) {
@@ -150,9 +158,13 @@ function renderMovers(m) {
         : '<div class="npp-text-muted npp-text-sm">Không có mã mới.</div>';
 }
 
-function renderCoverage(cov) {
+function renderCoverage(cov, keep) {
     const root = document.getElementById('npp-sp-coverage');
     if (!root) return;
+    // Làm mới: danh sách "NPP thiếu" đang mở còn nguyên chỗ, loadData() hỏi lại nó ngay sau đây.
+    const stay = keep && _drill && cov.some((r) => r.item_code === _drill.code);
+    const drillHtml = stay ? document.getElementById('npp-sp-cov-detail').innerHTML : '';
+    if (!stay) _drill = null;
     if (!cov.length) { root.innerHTML = '<div class="npp-text-muted">Mọi SKU đã phủ toàn bộ NPP 🎉</div>'; return; }
     root.innerHTML = `<p class="npp-text-sm npp-text-muted">Sắp theo độ phủ thấp nhất — ưu tiên đẩy phân phối:</p>
         <div style="overflow-x:auto;"><table class="npp-table npp-mt-2">
@@ -164,22 +176,26 @@ function renderCoverage(cov) {
             <td data-label="DS kỳ" class="npp-text-end">${formatCurrency(r.revenue)}</td>
             <td><a href="javascript:void(0)" class="npp-link npp-text-sm npp-sp-cov-drill" data-code="${escapeHtml(r.item_code)}" data-name="${escapeHtml(r.item_name)}">NPP thiếu →</a></td>
         </tr>`).join('')}</tbody></table></div>
-        <div id="npp-sp-cov-detail" class="npp-mt-2"></div>`;
+        <div id="npp-sp-cov-detail" class="npp-mt-2">${drillHtml}</div>`;
     root.querySelectorAll('.npp-sp-cov-drill').forEach((a) => a.addEventListener('click', () => drillCoverage(a.dataset.code, a.dataset.name)));
 }
 
-async function drillCoverage(code, name) {
+function drillCoverage(code, name, keep = false) {
     const root = document.getElementById('npp-sp-cov-detail');
-    if (!root) return;
-    root.innerHTML = '<div class="npp-skeleton" style="height:80px;"></div>';
-    try {
-        const list = await api.call('npp.api.manager.sku_white_space', { item_code: code, months: _months });
-        root.innerHTML = !list.length
-            ? `<div class="npp-text-muted">"${escapeHtml(name)}" đã phủ hết NPP có doanh số.</div>`
-            : `<div class="npp-card" style="background:var(--npp-surface-2);"><strong>${escapeHtml(name)}</strong> — ${list.length} NPP chưa nhập:
+    _drill = { code, name };
+    if (!keep) root.innerHTML = '<div class="npp-skeleton" style="height:80px;"></div>';
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.sku_white_space', { item_code: code, months: _months }),
+        draw: (list) => {
+            root.innerHTML = !list.length
+                ? `<div class="npp-text-muted">"${escapeHtml(name)}" đã phủ hết NPP có doanh số.</div>`
+                : `<div class="npp-card" style="background:var(--npp-surface-2);"><strong>${escapeHtml(name)}</strong> — ${list.length} NPP chưa nhập:
                 <table class="npp-table npp-mt-2"><thead><tr><th>NPP</th><th class="npp-text-end">DS kỳ</th></tr></thead>
                 <tbody>${list.map((r) => `<tr><td data-label="NPP">${escapeHtml(r.customer_name)}</td><td data-label="DS" class="npp-text-end">${formatCurrency(r.revenue)}</td></tr>`).join('')}</tbody></table></div>`;
-    } catch (err) { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; }
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; },
+    });
 }
 
 function renderGroups(groups) {
@@ -229,42 +245,50 @@ function renderSkuTable() {
     }));
 }
 
-async function loadSlow() {
+function loadSlow(keep = false) {
     const root = document.getElementById('npp-sp-slow');
-    if (!root) return;
-    const days = parseInt(document.getElementById('npp-sp-slowdays')?.value, 10) || 60;
-    root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
-    try {
-        const list = await api.call('npp.api.manager.slow_skus', { days });
-        root.innerHTML = !list.length ? '<div class="npp-text-muted">Không có SKU chậm trong ngưỡng này.</div>' : `
+    const days = parseInt(document.getElementById('npp-sp-slowdays').value, 10) || 60;
+    if (!keep) root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.slow_skus', { days }),
+        draw: (list) => {
+            root.innerHTML = !list.length ? '<div class="npp-text-muted">Không có SKU chậm trong ngưỡng này.</div>' : `
             <table class="npp-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="npp-text-end">Số ngày</th><th class="npp-text-end">Thùng (12T)</th></tr></thead>
             <tbody>${list.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${escapeHtml(r.last_sold)}</td><td data-label="Số ngày" class="npp-text-end">${r.days_since}</td><td data-label="Thùng" class="npp-text-end">${formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`;
-    } catch (err) { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; }
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; },
+    });
 }
 
-async function loadDepth() {
+function loadDepth(keep = false) {
     const root = document.getElementById('npp-sp-depth');
-    if (!root) return;
-    root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
-    try {
-        const d = await api.call('npp.api.manager.catalog_depth', { months: _months });
-        const rows = d.rows || [];
-        root.innerHTML = !rows.length ? '<div class="npp-text-muted">Chưa có dữ liệu.</div>' : `
+    if (!keep) root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.catalog_depth', { months: _months }),
+        draw: (d) => {
+            const rows = d.rows || [];
+            root.innerHTML = !rows.length ? '<div class="npp-text-muted">Chưa có dữ liệu.</div>' : `
             <p class="npp-text-sm npp-text-muted">⚠️ = danh mục mỏng (< ${d.thin} SKU) → ưu tiên cross-sell.</p>
             <table class="npp-table npp-mt-2"><thead><tr><th>NPP</th><th>Tỉnh</th><th class="npp-text-end">Số SKU</th><th class="npp-text-end">Doanh số</th></tr></thead>
             <tbody>${rows.map((r) => `<tr><td data-label="NPP">${r.thin ? '⚠️ ' : ''}${escapeHtml(r.customer_name)}</td><td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td><td data-label="Số SKU" class="npp-text-end">${r.sku_count}</td><td data-label="Doanh số" class="npp-text-end">${formatCurrency(r.revenue)}</td></tr>`).join('')}</tbody></table>`;
-    } catch (err) { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; }
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-text-muted">${escapeHtml(err.message)}</div>`; },
+    });
 }
 
-async function loadWhiteSpace() {
+function loadWhiteSpace(keep = false) {
     const group = document.getElementById('npp-sp-ws').value;
     const root = document.getElementById('npp-sp-ws-list');
-    if (!group) { root.innerHTML = ''; return; }
-    root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
-    try {
-        const list = await api.call('npp.api.manager.white_space', { item_group: group, months: _months });
-        if (!list.length) { root.innerHTML = `<div class="npp-text-muted">Tất cả NPP đang mua đều đã có "${escapeHtml(group)}".</div>`; return; }
-        root.innerHTML = html`
+    if (!group) { newRun(root); root.innerHTML = ''; return true; }
+    if (!keep) root.innerHTML = '<div class="npp-skeleton" style="height:120px;"></div>';
+    return loadInto(root, {
+        keep,
+        get: () => api.call('npp.api.manager.white_space', { item_group: group, months: _months }),
+        draw: (list) => {
+            if (!list.length) { root.innerHTML = `<div class="npp-text-muted">Tất cả NPP đang mua đều đã có "${escapeHtml(group)}".</div>`; return; }
+            root.innerHTML = html`
             <div class="npp-text-sm npp-text-muted">${list.length} NPP có doanh số nhưng CHƯA mua "${escapeHtml(group)}" → ưu tiên chào hàng:</div>
             <table class="npp-table npp-mt-2">
                 <thead><tr><th>NPP</th><th>Tỉnh</th><th class="npp-text-end">Doanh số kỳ</th></tr></thead>
@@ -277,7 +301,7 @@ async function loadWhiteSpace() {
                 </tbody>
             </table>
         `;
-    } catch (err) {
-        root.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+        },
+        fail: (err) => { root.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }

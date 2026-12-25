@@ -1,9 +1,11 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto, newRun } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 
-let chartLib = null, charts = [], _list = null, _months = 12;
+let chartLib = null, charts = [], _months = 12;
+let _list = null;        // danh sách NPP cho ô chọn — nhớ suốt phiên, nút Làm mới hỏi lại
+let _cur = '';           // NPP đang xem ('' = chưa chọn)
 
 async function loadChartLib() {
     if (chartLib) return chartLib;
@@ -57,19 +59,36 @@ export async function render({ container, query }) {
     `;
     const pick = document.getElementById('npp-d-pick');
     const period = document.getElementById('npp-d-period');
-    try {
-        if (!_list) _list = await api.call('npp.api.manager.npp_list');
-        pick.innerHTML = '<option value="">— Chọn NPP —</option>' + (_list || []).map((r) =>
-            `<option value="${escapeHtml(r.customer)}">${escapeHtml(r.customer_name)}${r.territory ? ' · ' + escapeHtml(r.territory) : ''}</option>`).join('');
-    } catch (err) {
-        document.getElementById('npp-d-body').innerHTML = errBox(err.message);
-        return;
-    }
-    pick.value = sel;
+    const body = document.getElementById('npp-d-body');
+    const listed = await loadInto(body, {
+        get: () => _list || api.call('npp.api.manager.npp_list'),
+        draw: (list) => { _list = list || []; fillPick(sel); },
+        fail: (err) => { body.innerHTML = errBox(err.message); },
+    });
+    if (!listed) return listed;
     period.value = String(_months);
     pick.addEventListener('change', () => { syncHash(pick.value); loadDetail(pick.value); });
     period.addEventListener('change', () => { _months = parseInt(period.value, 10) || 12; loadDetail(pick.value); });
-    if (sel) loadDetail(sel); else emptyState();
+    return loadDetail(sel);
+}
+
+/** Nút Làm mới: hỏi lại danh sách NPP rồi chi tiết NPP đang xem. NPP đó vừa bị rút khỏi danh sách → về màn chọn. */
+export async function refresh({ container, query }) {
+    if (!_list) return render({ container, query });     // lần mở trước chưa tải được danh sách
+    const list = await api.call('npp.api.manager.npp_list') || [];
+    if (!container.isConnected) return null;
+    const gone = _list.some((r) => r.customer === _cur) && !list.some((r) => r.customer === _cur);
+    _list = list;
+    if (gone) { _cur = ''; syncHash(''); }
+    fillPick(_cur);
+    return loadDetail(_cur, true);
+}
+
+function fillPick(sel) {
+    const pick = document.getElementById('npp-d-pick');
+    pick.innerHTML = '<option value="">— Chọn NPP —</option>' + _list.map((r) =>
+        `<option value="${escapeHtml(r.customer)}">${escapeHtml(r.customer_name)}${r.territory ? ' · ' + escapeHtml(r.territory) : ''}</option>`).join('');
+    pick.value = sel;
 }
 
 function syncHash(c) {
@@ -84,20 +103,22 @@ function errBox(msg) {
     return `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(msg || 'Lỗi')}</div></div>`;
 }
 
-async function loadDetail(customer) {
+async function loadDetail(customer, keep = false) {
     const body = document.getElementById('npp-d-body');
-    if (!customer) { emptyState(); return; }
-    body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
-    try {
-        const Chart = await loadChartLib();
-        const d = await api.call('npp.api.manager.npp_detail', { customer, months: _months });
-        charts.forEach((c) => c.destroy()); charts = [];
-        renderAll(d);
-        renderTrend(Chart, d.sales.monthly || []);
-        renderGroupChart(Chart, d.item_groups.by_group || []);
-    } catch (err) {
-        body.innerHTML = errBox(err.message);
-    }
+    _cur = customer;
+    if (!customer) { newRun(body); emptyState(); return true; }     // newRun: bỏ lượt của NPP vừa bỏ chọn
+    if (!keep) body.innerHTML = '<div class="npp-skeleton" style="height:320px;"></div>';
+    return loadInto(body, {
+        keep,
+        get: async () => [await loadChartLib(), await api.call('npp.api.manager.npp_detail', { customer, months: _months })],
+        draw: ([Chart, d]) => {
+            charts.forEach((c) => c.destroy()); charts = [];
+            renderAll(d);
+            renderTrend(Chart, d.sales.monthly || []);
+            renderGroupChart(Chart, d.item_groups.by_group || []);
+        },
+        fail: (err) => { body.innerHTML = errBox(err.message); },
+    });
 }
 
 function renderAll(d) {

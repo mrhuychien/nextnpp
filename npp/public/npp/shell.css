@@ -144,6 +144,8 @@
 }
 .npp-icon-btn:hover { background: var(--npp-surface-2); }
 .npp-icon-btn:active { transform: scale(0.96); }
+.npp-icon-btn:disabled { opacity: 0.55; cursor: default; background: transparent; transform: none; }
+.npp-icon-btn[aria-busy="true"] i { animation: nppSpin 0.9s linear infinite; }
 
 .npp-season-icon { font-size: 1.2rem; line-height: 1; }
 
