@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { readMoney, readPasted } from '../lib/money.js';
+import { written, show, typed } from '../lib/money-field.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 
@@ -11,6 +12,7 @@ let _rows = [];                 // các dòng máy chủ trả về, r.tr = dòn
 let _revenue = 0;               // doanh số kỳ của cả bảng
 let _loads = 0;                 // số thứ tự lượt tải: câu trả lời của lượt cũ về muộn thì bỏ
 let _saving = null;             // lượt ghi đang chạy (Promise)
+let _sending = [];              // mã các NPP trong lượt ghi đó
 const _drafts = new Map();      // mã NPP → chữ trong ô nhập, chưa lưu; còn nguyên khi lưu NPP khác hay đổi kỳ
 
 function nav(active) {
@@ -80,7 +82,8 @@ async function load(months) {
     const lockTable = (on) => { table.inert = on; table.style.pointerEvents = on ? 'none' : ''; dim(table, on); };
     const lockButtons = (on) => buttons.forEach((b) => { b.disabled = on; dim(b, on); });   // ba nút làm trên cả danh sách
     _months = months;
-    if (!_saving) _rows.forEach((r) => { if (!unsaved(r)) _drafts.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
+    // Nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa. NPP đang ghi dở thì chưa biết có trùng không: để nguyên.
+    _rows.forEach((r) => { if (!unsaved(r) && !_sending.includes(r.customer)) _drafts.delete(r.customer); });
     _rows = [];
     lockTable(true);
     lockButtons(true);
@@ -94,6 +97,7 @@ async function load(months) {
         _rows = d.rows || [];
         drawTable();
         drawTotals();
+        byId('npp-tg-tiny').style.cssText = '';
         lockButtons(false);
     } catch (err) {
         if (!fresh()) return;
@@ -120,7 +124,7 @@ function drawTable() {
     const root = byId('npp-tg-table');
     root.innerHTML = html`
         <table class="npp-table">
-            <thead><tr><th>NPP</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="npp-text-end">Doanh số kỳ</th><th class="npp-text-end">% đạt</th></tr></thead>
+            <thead><tr><th>NPP</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="npp-text-end">Doanh số kỳ</th><th class="npp-text-end" style="min-width:92px;">% đạt</th></tr></thead>
             <tbody>
                 ${_rows.map((r) => html`<tr>
                     <td data-label="NPP"><strong>${escapeHtml(r.customer_name)}</strong></td>
@@ -140,13 +144,14 @@ function drawTable() {
             </tbody>
         </table>
     `;
+    root.onmousedown = pressed;
     const lines = root.querySelectorAll('tbody tr');
     _rows.forEach((r, i) => {
         r.tr = lines[i];
         const inp = inputOf(r);
-        inp.value = _drafts.get(r.customer) ?? written(r.monthly_target);
+        show(inp, _drafts.get(r.customer) ?? written(r.monthly_target));
         mark(r, remark(readMoney(inp.value)));
-        inp.addEventListener('input', () => { _drafts.set(r.customer, inp.value); mark(r, ''); });
+        inp.addEventListener('input', () => { _drafts.set(r.customer, typed(inp)); mark(r, ''); });
         inp.addEventListener('change', () => settle(r));
         r.tr.querySelector('.npp-tg-save').addEventListener('click', () => saveTarget(r));
         r.tr.querySelector('.npp-tg-use')?.addEventListener('click', () => { put(r, r.suggested); inp.focus(); });
@@ -154,10 +159,12 @@ function drawTable() {
 }
 
 const inputOf = (r) => r.tr.querySelector('.npp-tg-input');
-/** Số viết trong ô. Chưa có mục tiêu thì để trống: có sẵn số 0 mà con trỏ rơi vào trước nó thì 150000000 gõ vào thành 1.500.000.000. */
-const written = (n) => (n ? formatNumber(n) : '');
-/** Số đang nằm trong ô: nháp, không có nháp thì mục tiêu đã lưu; null = chữ chưa đọc được. */
-const valueOf = (r) => (_drafts.has(r.customer) ? readMoney(_drafts.get(r.customer)).value : r.monthly_target || 0);
+/** Số đang nằm trong ô: nháp, không có nháp thì mục tiêu đã lưu; null = chữ chưa đọc được. Chữ vẫn y như màn đã viết thì là số đang lưu,
+ *  kể cả khi số đó quá nhỏ (150đ): coi là chữ chưa đọc được thì một dòng chưa đụng tới cũng chặn "Lưu tất cả". */
+const valueOf = (r) => {
+    const text = _drafts.get(r.customer), old = r.monthly_target || 0;
+    return text === undefined || text === written(old) ? old : readMoney(text).value;
+};
 const unsaved = (r) => valueOf(r) !== (r.monthly_target || 0);
 /** Câu dưới ô: vì sao chưa đọc được; số đọc được mà quá nhỏ với một mục tiêu tháng thì nói rõ đang hiểu là bao nhiêu (chữ xám, vẫn lưu được). */
 const remark = ({ value, why }) => (value > 0 && value < 1e6
@@ -168,26 +175,33 @@ function drawPct(r) {
     r.tr.querySelector('.npp-tg-pct').innerHTML = unsaved(r) ? '<span class="npp-badge npp-badge-warning" style="white-space:nowrap;">chưa lưu</span>' : attBadge(r.attainment_pct);
 }
 
-/** Ghi câu dưới ô và cột % đạt; bỏ câu đang chờ hiện. */
+/** Ghi câu dưới ô và cột % đạt. */
 function mark(r, said) {
-    clearTimeout(r.timer);
     r.tr.querySelector('.npp-tg-why').innerHTML = said;
     drawPct(r);
 }
 
+// Gõ xong ô này rồi bấm vào dòng dưới: trình duyệt báo "rời ô" ngay lúc nhấn xuống, câu dưới ô hiện ra lúc đó đẩy dòng dưới đi và cú bấm trượt.
+// Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup).
+let _press = null;
+function pressed() {
+    const up = new Promise((done) => { document.addEventListener('mouseup', done, { once: true, capture: true }); setTimeout(done, 1000); });
+    const now = _press = up.then(() => new Promise((done) => setTimeout(done))).then(() => { if (_press === now) _press = null; });
+}
+const afterPress = (draw) => { if (_press) _press.then(draw); else draw(); };
+
 /** Chốt chữ trong ô: đọc được thì viết lại thành 150.000.000 cho người gõ đối chiếu, không thì nêu lý do dưới ô. → { value, why } */
 function settle(r) {
-    const inp = inputOf(r), got = readMoney(inp.value);
-    if (got.value !== null) inp.value = written(got.value);
+    const inp = inputOf(r), got = readMoney(typed(inp));
+    if (got.value !== null) show(inp, written(got.value));
     _drafts.set(r.customer, inp.value);
-    clearTimeout(r.timer);
-    r.timer = setTimeout(() => mark(r, remark(got)), 300);   // hiện ngay thì dòng dưới bị đẩy xuống giữa cú nhấn chuột, bấm "Lưu" ở đó sẽ trượt
+    afterPress(() => mark(r, remark(got)));
     return got;
 }
 
 /** Điền số vào ô của một dòng, chưa lưu. */
 function put(r, amount) {
-    inputOf(r).value = written(amount);
+    show(inputOf(r), written(amount));
     settle(r);
 }
 
@@ -230,6 +244,7 @@ async function save(list, send) {
     const names = new Map(_rows.map((r) => [r.customer, r.customer_name]));
     const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${names.get(l[0].customer) ?? l[0].customer}` : `${l.length} NPP`}`;
     _saving = send(list);
+    _sending = list.map((x) => x.customer);
     try {
         const gone = (await _saving)?.missing || [], done = list.filter((x) => !gone.includes(x.customer));
         const set = done.filter((x) => x.amount), off = done.filter((x) => !x.amount);
@@ -240,6 +255,7 @@ async function save(list, send) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
     } finally {
         _saving = null;
+        _sending = [];
     }
 }
 
@@ -254,7 +270,10 @@ function applySaved(done) {
         r.attainment_pct = r.target ? (r.revenue || 0) / r.target * 100 : null;
         drawPct(r);
     });
-    if (_rows.length && byId('npp-tg-totals')) drawTotals();
+    if (!_rows.length || !byId('npp-tg-totals')) return;   // bảng đang tải lại, hay đã rời màn
+    const tiny = byId('npp-tg-tiny'), high = tiny.getBoundingClientRect().height;
+    drawTotals();
+    if (high) tiny.style.cssText = `display:block;min-height:${high}px;`;   // câu nhắc ngắn đi thì giữ chỗ tới lần tải sau: bảng nhích lên thì cú bấm sang dòng kế bị trượt
 }
 
 /** Dán từ Excel/Sheets: mỗi dòng "tên/mã <tab|,> số", khớp theo mã hoặc tên. Dòng không chắc thì liệt kê kèm lý do, không điền. */
