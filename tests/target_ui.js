@@ -104,6 +104,8 @@ const locked = (p) => p.evaluate(() => {
 });
 /** Mép trên của từng dòng, tính từ đầu trang (bấm vào đâu trình duyệt có thể cuộn tới đó). */
 const tops = (p) => p.$$eval('#npp-tg-table tbody tr', (l) => l.map((tr) => Math.round(tr.getBoundingClientRect().top + scrollY)));
+/** Nhấn, nhả chuột tại chỗ con trỏ đang đứng; trình duyệt đếm đây là cú thứ count (detail). */
+const press = async (p, count) => { await p.mouse.down({ clickCount: count }); await p.mouse.up({ clickCount: count }); };
 const save = (p, customer) => row(p, customer).locator('.npp-tg-save').click();
 const toast = async (p) => { const t = p.locator('.npp-toast').last(); await t.waitFor({ timeout: 3000 }).catch(() => {}); return (await t.innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ').slice(2); };
 /** Đọc bảng dán ngay bằng lib/money.js trên trang ("→" thay cho tab). → [[[mã, số]…], [[dòng, lý do]…]] */
@@ -510,6 +512,7 @@ const TESTS = {
         await p.selectOption('#npp-tg-period', '3');
         await p.waitForTimeout(200);
         same([(await text(p, '#npp-tg-table')).includes('Máy chủ bận'), ...await locked(p)], [true, false, true], 'bảng nêu câu lỗi, chưa lưu được');
+        same([await text(p, '#npp-tg-totals'), await text(p, '#npp-tg-tiny')], ['', ''], 'không còn các ô tổng của kỳ trước');
         await p.unroute(url);
         await p.selectOption('#npp-tg-period', '1');
         await quiet(p);
@@ -576,6 +579,84 @@ const TESTS = {
             same(await tops(p), now, `${width}px: câu dưới ô hiện ngay lúc rời ô, không hiện muộn`);
             await p.close();
         }
+    },
+    async 'nhập lại lần lượt các mục tiêu quá nhỏ: phần ở trên bảng không làm bảng nhích'() {
+        for (const width of [320, 360, 820, 1200]) {
+            const p = await open({ width, height: 1000 }), moved = [];
+            rows.forEach((r, i) => { r.monthly_target = 150; r.customer_name = i < 5 ? `NPP Thử ${i}` : 'Công ty thử nghiệm có tên rất dài ở tận cuối huyện xa nhất, chi nhánh thứ hai'; });
+            await p.selectOption('#npp-tg-period', '12');
+            await quiet(p);
+            for (const c of [A, B, C, D]) {
+                await type(p, c, '150 tr');
+                const before = await tops(p);
+                await save(p, c);
+                await quiet(p);
+                const now = await tops(p);
+                if (String(now) !== String(before)) moved.push([c, now[0] - before[0]]);
+            }
+            same([moved, (await text(p, '#npp-tg-tiny')).split(' NPP')[0]], [[], '⚠️ 2'], `${width}px`);
+            await p.selectOption('#npp-tg-period', '1');
+            await quiet(p);
+            same(await p.$eval('#npp-tg-totals', (e) => { const h = e.offsetHeight; e.style.minHeight = 0; return h - e.offsetHeight; }), 0, '… tải lại bảng: không còn chỗ trống dưới các thẻ tổng');
+            await p.close();
+        }
+    },
+    async 'bấm đúp vào dòng khác, câu dưới ô hiện ra giữa hai cú: không lạc sang NPP khác'() {
+        for (const [width, s, how = 'chuột', wait = 60, count = 2] of [[390, '750.000'], [834, '150tr/thang', 'Safari không đếm lần chạm', 120, 1], [1200, '750.000'],
+            [1200, '750.000', 'Safari không đếm lần chạm', 120, 1], [1200, '750.000', 'máy đặt bấm đúp chậm', 600], [1200, '150']]) {
+            const p = await open({ width, height: 3200 }), list = [A, B, C, D, E, F], wrong = [];
+            /** Hai cú chuột cùng một chỗ trên màn hình, ngay sau khi gõ s vào ô của A. */
+            const twice = async (el) => {
+                await input(p, A).fill('100 tr');
+                await input(p, A).blur();
+                await input(p, A).fill(s);
+                const old = await values(p, ...list), b = await el.boundingBox();
+                const at = [b.x + b.width / 2, b.y + b.height / 2];
+                await p.mouse.click(...at);
+                await p.waitForTimeout(wait);
+                await press(p, count);
+                return old;
+            };
+            for (const [i, c] of [B, C, D, E, F].entries()) {
+                const want = await twice(input(p, c));
+                await p.keyboard.type('90000000');
+                await p.keyboard.press('Tab');
+                want[i + 1] = '90.000.000';
+                const got = await values(p, ...list);
+                if (String(got) !== String(want)) wrong.push([c, got]);
+            }
+            await p.evaluate(() => window.addEventListener('click', (e) => { window.LAST = e; }, true));
+            const want = await twice(row(p, F).locator('.npp-tg-use'));
+            want[5] = '6.000.000';
+            same([wrong, await values(p, ...list), await p.evaluate(() => window.LAST.defaultPrevented)], [[], want, true], `${width}px, ${how}, gõ "${s}": số gõ tiếp vào đúng ô đã bấm; "dùng" chỉ điền một dòng`);
+            await twice(row(p, F).locator('.npp-tg-save'));
+            await quiet(p);
+            same(writes(), [['set_target', { customer: F, amount: '6000000' }]], '… "Lưu" chỉ ghi một dòng');
+            await twice(input(p, E));
+            await p.keyboard.type('90000000');
+            await p.keyboard.press('Tab');
+            await p.keyboard.press('Enter');
+            await quiet(p);
+            same(writes().slice(1), [['set_target', { customer: E, amount: '90000000' }]], '… gõ xong bấm Tab, Enter vào "Lưu": vẫn lưu');
+            await p.close();
+        }
+    },
+    async 'bấm nhanh hai chỗ khác nhau, hay bấm lại chỗ cũ sau một lúc: không phải bấm đúp, cú nào cũng tính'() {
+        const p = await open({ height: 1600 }), mid = async (c) => { const b = await row(p, c).locator('.npp-tg-use').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+        const [b, f] = [await mid(B), await mid(F)];
+        await p.mouse.click(...b);
+        await p.mouse.move(...f);
+        await press(p, 2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
+        same(await values(p, B, F), ['40.000.000', '6.000.000'], 'bấm "dùng" của hai dòng liền tay: điền cả hai');
+        await p.waitForTimeout(600);
+        await input(p, A).fill('750.000');
+        const e = await input(p, E).boundingBox(), at = [e.x + 20, e.y + e.height / 2];
+        await p.mouse.click(...at);
+        await p.waitForTimeout(600);
+        const now = await p.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return [el.closest('tr').rowIndex, el.closest('tr').rowIndex !== document.activeElement.closest('tr').rowIndex]; }, at);
+        await p.mouse.click(...at);
+        same([now[1], await p.evaluate(() => document.activeElement.closest('tr')?.rowIndex)], [true, now[0]], 'bấm lại sau 0,6 giây: vào dòng đang nằm dưới con trỏ');
+        await p.close();
     },
     async 'điện thoại: không tràn ngang, bấm được nút Lưu'() {
         for (const width of [320, 390, 800]) {

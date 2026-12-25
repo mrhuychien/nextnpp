@@ -69,6 +69,7 @@ export async function render({ container }) {
     byId('npp-tg-fill').addEventListener('click', fillSuggestions);
     byId('npp-tg-saveall').addEventListener('click', saveAll);
     byId('npp-tg-apply').addEventListener('click', applyPaste);
+    byId('npp-tg-table').addEventListener('click', (e) => { if (_stray && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
     _drafts.clear();
     await load(1);
 }
@@ -95,11 +96,12 @@ async function load(months) {
         _rows = d.rows || [];
         drawTable();
         drawTotals();
-        byId('npp-tg-tiny').style.cssText = '';
+        ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).style.cssText = ''; });
         lockButtons(false);
     } catch (err) {
         if (!fresh()) return;
         lockTable(false);
+        ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).innerHTML = ''; });   // số của kỳ trước
         table.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
     }
 }
@@ -107,15 +109,20 @@ async function load(months) {
 /** Ba thẻ tổng và câu nhắc: tính từ _rows để lưu xong là đổi theo ngay. */
 function drawTotals() {
     const target = _rows.reduce((n, r) => n + (r.target || 0), 0);
+    const card = '<div class="npp-kpi-card" style="min-width:0;overflow-wrap:anywhere;">';   // "98723404%" không được nong cột: thẻ bên cạnh cao lên
     byId('npp-tg-totals').innerHTML = html`
-        <div class="npp-kpi-card"><div class="npp-kpi-label">Tổng mục tiêu</div><div class="npp-kpi-value">${formatVNDShort(target)}</div></div>
-        <div class="npp-kpi-card"><div class="npp-kpi-label">Doanh số thực</div><div class="npp-kpi-value">${formatVNDShort(_revenue)}</div></div>
-        <div class="npp-kpi-card"><div class="npp-kpi-label">% hoàn thành</div><div class="npp-kpi-value">${target ? (_revenue / target * 100).toFixed(0) + '%' : '—'}</div><div class="npp-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
+        ${card}<div class="npp-kpi-label">Tổng mục tiêu</div><div class="npp-kpi-value">${formatVNDShort(target)}</div></div>
+        ${card}<div class="npp-kpi-label">Doanh số thực</div><div class="npp-kpi-value">${formatVNDShort(_revenue)}</div></div>
+        ${card}<div class="npp-kpi-label">% hoàn thành</div><div class="npp-kpi-value">${target ? (_revenue / target * 100).toFixed(0) + '%' : '—'}</div><div class="npp-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
     `;
-    // Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu.
+    drawTiny(5);
+}
+
+/** Câu nhắc, nêu tên n NPP đầu: mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu. */
+function drawTiny(n) {
     const tiny = _rows.filter((r) => r.monthly_target && r.monthly_target < 1000).map((r) => r.customer_name);
     byId('npp-tg-tiny').textContent = tiny.length ? `⚠️ ${tiny.length} NPP đang có mục tiêu dưới 1.000đ, nhiều khả năng do bản trước đọc nhầm số: ${
-        tiny.slice(0, 5).join(', ')}${tiny.length > 5 ? '…' : ''}. Nhập lại rồi lưu.` : '';
+        tiny.slice(0, n).join(', ')}${tiny.length > n ? '…' : ''}. Nhập lại rồi lưu.` : '';
 }
 
 function drawTable() {
@@ -181,9 +188,19 @@ function mark(r, said) {
 }
 
 // Gõ xong ô này rồi bấm vào dòng dưới: trình duyệt báo "rời ô" ngay lúc nhấn xuống, câu dưới ô hiện ra lúc đó đẩy dòng dưới đi và cú bấm trượt.
-// Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup).
+// Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup). Bấm đúp thì câu đó hiện ra giữa hai cú, cú sau
+// rơi vào dòng khác: bỏ cú sau, số gõ tiếp vẫn vào ô đã bấm.
 let _press = null;
-function pressed() {
+let _first = null;    // cú nhấn đầu
+let _stray = false;   // cú đang nhấn là cú sau của bấm đúp, rơi vào chỗ khác cú đầu
+function pressed(e) {
+    // Hai cú gần như cùng một chỗ, liền nhau. detail: trình duyệt tự đếm số lần bấm; Safari trên iPhone, iPad không đếm lần chạm nên xét thêm lúc bấm.
+    const again = _first && Math.hypot(e.clientX - _first.clientX, e.clientY - _first.clientY) < 25 && (e.detail > 1 || e.timeStamp - _first.timeStamp < 500);
+    _stray = !!again && _first.target.isConnected && e.target !== _first.target;
+    if (_stray) {
+        e.preventDefault();
+        if (_first.target === document.activeElement) _first.target.select?.();   // bấm đúp vào ô là để bôi đen cả số
+    } else _first = e;
     const up = new Promise((done) => { document.addEventListener('mouseup', done, { once: true, capture: true }); setTimeout(done, 1000); });
     const now = _press = up.then(() => new Promise((done) => setTimeout(done))).then(() => { if (_press === now) _press = null; });
 }
@@ -268,9 +285,12 @@ function applySaved(done) {
         drawPct(r);
     });
     if (!_rows[0]?.tr.isConnected) return;   // đã rời màn, có vào lại thì cũng là bảng khác
-    const tiny = byId('npp-tg-tiny'), high = tiny.getBoundingClientRect().height;
+    // Bảng nhích lên hay xuống thì cú bấm sang dòng kế bị trượt: thẻ tổng và câu nhắc giữ nguyên chiều cao tới lần tải sau, thiếu chỗ thì bớt tên.
+    const totals = byId('npp-tg-totals'), tiny = byId('npp-tg-tiny'), height = (el) => el.getBoundingClientRect().height, was = [totals, tiny].map(height);
     drawTotals();
-    if (high) tiny.style.cssText = `display:block;min-height:${high}px;`;   // câu nhắc ngắn đi thì giữ chỗ tới lần tải sau: bảng nhích lên thì cú bấm sang dòng kế bị trượt
+    for (let n = 4; n >= 0 && height(tiny) > was[1] + 1; n--) drawTiny(n);
+    totals.style.minHeight = `${was[0]}px`;
+    if (was[1]) tiny.style.cssText = `display:block;min-height:${was[1]}px;`;
 }
 
 /** Dán từ Excel/Sheets: mỗi dòng "tên/mã <tab|,> số", khớp theo mã hoặc tên. Dòng không chắc thì liệt kê kèm lý do, không điền. */
