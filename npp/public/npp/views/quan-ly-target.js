@@ -76,7 +76,8 @@ async function load(months) {
     const my = ++_loads, table = byId('npp-tg-table'), buttons = ['npp-tg-fill', 'npp-tg-saveall', 'npp-tg-apply'].map(byId);
     const fresh = () => my === _loads && table.isConnected;
     const dim = (el, on) => { el.style.opacity = on ? 0.5 : ''; };
-    const lockTable = (on) => { table.inert = on; dim(table, on); };   // gõ vào bảng sắp bị thay thì số bị cụt
+    // Gõ vào bảng sắp bị thay thì số bị cụt, bấm "Lưu" thì bảng mới vẫn hiện mục tiêu cũ. pointerEvents: điện thoại cũ chưa có inert.
+    const lockTable = (on) => { table.inert = on; table.style.pointerEvents = on ? 'none' : ''; dim(table, on); };
     const lockButtons = (on) => buttons.forEach((b) => { b.disabled = on; dim(b, on); });   // ba nút làm trên cả danh sách
     _months = months;
     if (!_saving) _rows.forEach((r) => { if (!unsaved(r)) _drafts.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa

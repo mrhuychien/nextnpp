@@ -97,7 +97,11 @@ const text = (p, sel) => p.locator(sel).innerText({ timeout: 1000 }).catch(() =>
 /** Gõ như người dùng: bôi đen, gõ từng phím, rời ô. */
 const type = async (p, customer, s) => { await input(p, customer).click(); await input(p, customer).press('Control+a'); await input(p, customer).press('Delete'); await input(p, customer).pressSequentially(s); await input(p, customer).blur(); };
 const marks = (p, ...list) => Promise.all(list.map((c) => row(p, c).locator('.npp-tg-pct').innerText()));   // chữ ở cột % đạt
-const locked = (p) => p.evaluate(() => [document.getElementById('npp-tg-table').inert, document.getElementById('npp-tg-saveall').disabled]);
+/** [bảng khoá (cả trên điện thoại chưa có inert), ba nút khoá]; khoá một nửa thì ra chữ 'nửa'. */
+const locked = (p) => p.evaluate(() => {
+    const t = document.getElementById('npp-tg-table'), all = (l) => (l.every(Boolean) ? true : l.some(Boolean) ? 'nửa' : false);
+    return [all([t.inert, t.style.pointerEvents === 'none']), all(['fill', 'saveall', 'apply'].map((x) => document.getElementById(`npp-tg-${x}`).disabled))];
+});
 const save = (p, customer) => row(p, customer).locator('.npp-tg-save').click();
 const toast = async (p) => { const t = p.locator('.npp-toast').last(); await t.waitFor({ timeout: 3000 }).catch(() => {}); return (await t.innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ').slice(2); };
 /** Đọc bảng dán ngay bằng lib/money.js trên trang ("→" thay cho tab). → [[[mã, số]…], [[dòng, lý do]…]] */
