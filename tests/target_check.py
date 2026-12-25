@@ -64,7 +64,7 @@ for sent in (150, "150", 1.5, "98", 999, "150.000.000", "150,000,000", "abc", ""
     one = refused(manager.set_target, B, sent)
     many = refused(manager.set_targets_bulk, [{"customer": A, "amount": 70e6}, {"customer": B, "amount": sent}])
     ok(all(m and m.startswith(f"Mục tiêu của {B}: ") for m in (one, many)) and stored() == OLD, f"từ chối {sent!r}, không ghi gì: {one} / {many}")
-ok("Tải lại trang" in refused(manager.set_target, B, 150), "150đ (trang mở từ bản trước đọc nhầm 150.000.000): bảo tải lại trang")
+ok("Tải lại trang" in (refused(manager.set_target, B, 150) or ""), "150đ (trang mở từ bản trước đọc nhầm 150.000.000): bảo tải lại trang")
 
 # ── hàng loạt: khách không còn thì kể ra, các dòng khác vẫn ghi ──────────
 reset()

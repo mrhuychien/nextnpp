@@ -79,6 +79,7 @@ async function load(months) {
     const lockTable = (on) => { table.inert = on; dim(table, on); };   // gõ vào bảng sắp bị thay thì số bị cụt
     const lockButtons = (on) => buttons.forEach((b) => { b.disabled = on; dim(b, on); });   // ba nút làm trên cả danh sách
     _months = months;
+    if (!_saving) _rows.forEach((r) => { if (!unsaved(r)) _drafts.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
     _rows = [];
     lockTable(true);
     lockButtons(true);
@@ -124,7 +125,7 @@ function drawTable() {
                     <td data-label="NPP"><strong>${escapeHtml(r.customer_name)}</strong></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                     <td data-label="Mục tiêu/tháng" class="npp-tg-cell">
-                        <input type="text" inputmode="decimal" autocomplete="off" class="npp-tg-input"
+                        <input type="text" inputmode="decimal" autocomplete="off" placeholder="0" class="npp-tg-input"
                                style="width:130px;padding:6px 8px;border:1px solid var(--npp-border);border-radius:8px;background:var(--npp-surface);color:var(--npp-text);">
                         <button class="npp-tg-save" type="button" style="padding:6px 10px;font-size:.8rem;border:none;border-radius:8px;background:var(--npp-season-grad);color:#fff;font-weight:700;cursor:pointer;">Lưu</button>
                         <div class="npp-tg-why"></div>
@@ -133,7 +134,7 @@ function drawTable() {
                         ${r.suggested > 0 ? html`<span class="npp-text-muted">${formatVNDShort(r.suggested)}</span> <a href="javascript:void(0)" class="npp-tg-use npp-link npp-text-sm">dùng</a>` : '<span class="npp-text-muted">—</span>'}
                     </td>
                     <td data-label="Doanh số" class="npp-text-end">${formatCurrency(r.revenue)}</td>
-                    <td data-label="% đạt" class="npp-text-end npp-tg-pct">${attBadge(r.attainment_pct)}</td>
+                    <td data-label="% đạt" class="npp-text-end npp-tg-pct"></td>
                 </tr>`).join('') || '<tr><td colspan="6" class="npp-text-center npp-text-muted">Không có NPP</td></tr>'}
             </tbody>
         </table>
@@ -142,9 +143,9 @@ function drawTable() {
     _rows.forEach((r, i) => {
         r.tr = lines[i];
         const inp = inputOf(r);
-        inp.value = _drafts.get(r.customer) ?? formatNumber(r.monthly_target);
-        setWhy(r, readMoney(inp.value).why);
-        inp.addEventListener('input', () => { _drafts.set(r.customer, inp.value); setWhy(r, ''); });
+        inp.value = _drafts.get(r.customer) ?? written(r.monthly_target);
+        mark(r, remark(readMoney(inp.value)));
+        inp.addEventListener('input', () => { _drafts.set(r.customer, inp.value); mark(r, ''); });
         inp.addEventListener('change', () => settle(r));
         r.tr.querySelector('.npp-tg-save').addEventListener('click', () => saveTarget(r));
         r.tr.querySelector('.npp-tg-use')?.addEventListener('click', () => { put(r, r.suggested); inp.focus(); });
@@ -152,24 +153,40 @@ function drawTable() {
 }
 
 const inputOf = (r) => r.tr.querySelector('.npp-tg-input');
-/** Câu lý do dưới ô nhập; gõ tiếp thì bỏ cả câu đang chờ hiện. */
-const setWhy = (r, text) => { clearTimeout(r.timer); r.tr.querySelector('.npp-tg-why').textContent = text; };
+/** Số viết trong ô. Chưa có mục tiêu thì để trống: có sẵn số 0 mà con trỏ rơi vào trước nó thì 150000000 gõ vào thành 1.500.000.000. */
+const written = (n) => (n ? formatNumber(n) : '');
 /** Số đang nằm trong ô: nháp, không có nháp thì mục tiêu đã lưu; null = chữ chưa đọc được. */
 const valueOf = (r) => (_drafts.has(r.customer) ? readMoney(_drafts.get(r.customer)).value : r.monthly_target || 0);
+const unsaved = (r) => valueOf(r) !== (r.monthly_target || 0);
+/** Câu dưới ô: vì sao chưa đọc được; số đọc được mà quá nhỏ với một mục tiêu tháng thì nói rõ đang hiểu là bao nhiêu (chữ xám, vẫn lưu được). */
+const remark = ({ value, why }) => (value > 0 && value < 1e6
+    ? `<span class="npp-text-muted">đang hiểu là ${formatNumber(value)} đồng; tính bằng nghìn hay triệu thì thêm "k", "tr"</span>` : escapeHtml(why));
+
+/** Cột % đạt: ô đang có số chưa lưu thì ghi "chưa lưu" thay cho % của mục tiêu cũ. */
+function drawPct(r) {
+    r.tr.querySelector('.npp-tg-pct').innerHTML = unsaved(r) ? '<span class="npp-badge npp-badge-warning" style="white-space:nowrap;">chưa lưu</span>' : attBadge(r.attainment_pct);
+}
+
+/** Ghi câu dưới ô và cột % đạt; bỏ câu đang chờ hiện. */
+function mark(r, said) {
+    clearTimeout(r.timer);
+    r.tr.querySelector('.npp-tg-why').innerHTML = said;
+    drawPct(r);
+}
 
 /** Chốt chữ trong ô: đọc được thì viết lại thành 150.000.000 cho người gõ đối chiếu, không thì nêu lý do dưới ô. → { value, why } */
 function settle(r) {
     const inp = inputOf(r), got = readMoney(inp.value);
-    if (got.value !== null) inp.value = formatNumber(got.value);
+    if (got.value !== null) inp.value = written(got.value);
     _drafts.set(r.customer, inp.value);
     clearTimeout(r.timer);
-    r.timer = setTimeout(() => setWhy(r, got.why), 300);   // hiện ngay thì dòng dưới bị đẩy xuống giữa cú nhấn chuột, bấm "Lưu" ở đó sẽ trượt
+    r.timer = setTimeout(() => mark(r, remark(got)), 300);   // hiện ngay thì dòng dưới bị đẩy xuống giữa cú nhấn chuột, bấm "Lưu" ở đó sẽ trượt
     return got;
 }
 
 /** Điền số vào ô của một dòng, chưa lưu. */
 function put(r, amount) {
-    inputOf(r).value = formatNumber(amount);
+    inputOf(r).value = written(amount);
     settle(r);
 }
 
@@ -182,25 +199,33 @@ function fillSuggestions() {
 
 /** Lưu mọi ô khác mục tiêu đang có (set_targets_bulk). Còn ô chưa đọc được số thì chưa lưu gì cả. */
 async function saveAll() {
+    if (busy()) return;
     const unread = _rows.filter((r) => valueOf(r) === null).map((r) => r.customer_name);
     if (unread.length) {
         showToast(`Chưa lưu: ${unread.length} ô chưa đọc được số (${unread.slice(0, 3).join(', ')}${unread.length > 3 ? '…' : ''})`, 'warning', 6000);
         return;
     }
-    const changed = _rows.filter((r) => valueOf(r) !== (r.monthly_target || 0)).map((r) => ({ customer: r.customer, amount: valueOf(r) }));
+    const changed = _rows.filter(unsaved).map((r) => ({ customer: r.customer, amount: valueOf(r) }));
     if (!changed.length) { showToast('Không có thay đổi để lưu', 'info'); return; }
     await save(changed, (data) => api.call('npp.api.manager.set_targets_bulk', { data }));
 }
 
 async function saveTarget(r) {
+    if (busy()) return;
     const { value, why } = settle(r);
     if (value === null) { showToast(`Chưa lưu: ${why}`, 'warning'); return; }
-    await save([{ customer: r.customer, amount: value }], ([x]) => api.call('npp.api.manager.set_target', x));
+    if (!unsaved(r)) { showToast('Không có thay đổi để lưu', 'info'); return; }
+    await save([{ customer: r.customer, amount: value }], ([x]) => api.call('npp.api.manager.set_target', { ...x }));   // bản sao: frappe.call của trang web đổi thẳng số trong args thành chữ
 }
 
-/** Ghi [{customer, amount}] rồi báo. Mỗi lúc một lượt: hai lượt chồng nhau thì không biết lượt nào tới máy chủ sau. */
+/** Mỗi lúc một lượt ghi: hai lượt chồng nhau thì không biết lượt nào tới máy chủ sau. */
+function busy() {
+    if (_saving) showToast('Đang lưu lượt trước, chờ một chút rồi bấm lại', 'info');
+    return !!_saving;
+}
+
+/** Ghi [{customer, amount}] rồi báo. */
 async function save(list, send) {
-    if (_saving) { showToast('Đang lưu lượt trước, chờ một chút rồi bấm lại', 'info'); return; }
     const names = new Map(_rows.map((r) => [r.customer, r.customer_name]));
     const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${names.get(l[0].customer) ?? l[0].customer}` : `${l.length} NPP`}`;
     _saving = send(list);
@@ -217,7 +242,7 @@ async function save(list, send) {
     }
 }
 
-/** Ghi xong thì sửa đúng những dòng đó. Tải lại cả bảng thì số chưa lưu ở dòng khác mất, ô đang gõ bị cụt. */
+/** Ghi xong thì sửa đúng những dòng đó. Tải lại cả bảng thì các dòng đổi chỗ (máy chủ xếp theo % đạt), ô đang gõ bị cụt. */
 function applySaved(done) {
     done.forEach(({ customer, amount }) => {
         if (_drafts.has(customer) && readMoney(_drafts.get(customer)).value === amount) _drafts.delete(customer);
@@ -226,7 +251,7 @@ function applySaved(done) {
         r.monthly_target = amount;
         r.target = amount * _months;
         r.attainment_pct = r.target ? (r.revenue || 0) / r.target * 100 : null;
-        r.tr.querySelector('.npp-tg-pct').innerHTML = attBadge(r.attainment_pct);
+        drawPct(r);
     });
     if (_rows.length && byId('npp-tg-totals')) drawTotals();
 }
@@ -237,7 +262,7 @@ function applyPaste() {
     if (!text.trim()) { showToast('Chưa có dữ liệu để dán', 'info'); return; }
     const { hits, bad } = readPasted(text, _rows);
     _rows.forEach((r) => { if (hits.has(r.customer)) put(r, hits.get(r.customer).amount); });
-    byId('npp-tg-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền:</b><ul style="margin:4px 0 0;padding-left:18px;">${
+    byId('npp-tg-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền (ô của các NPP đó giữ nguyên số đang có):</b><ul style="margin:4px 0 0;padding-left:18px;">${
         bad.slice(0, 20).map((b) => `<li>Dòng ${b.line} “${escapeHtml(b.text)}”: ${escapeHtml(b.why)}</li>`).join('')}</ul>${bad.length > 20 ? `và ${bad.length - 20} dòng nữa` : ''}` : '';
     showToast(`Đã điền ${hits.size} NPP vào bảng${bad.length ? `, ${bad.length} dòng chưa điền được` : ''}${hits.size ? ' — kiểm tra rồi “Lưu tất cả”' : ''}`,
         !hits.size ? 'error' : bad.length ? 'warning' : 'success');
