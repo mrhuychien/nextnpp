@@ -6,7 +6,7 @@
 import { html } from '../lib/dom.js';
 import { escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
-import { showModal, closeModal } from './modal.js';
+import { showModal, closeModal, modalRun } from './modal.js';
 import { showToast } from './toast.js';
 import { renderQR } from './qr.js';
 
@@ -103,11 +103,12 @@ export function showLoginLink(a, onChange) {
 
 /** Lấy link hiện tại của 1 tài khoản rồi mở modal. */
 export async function openLoginLink(account, onChange) {
+    const live = modalRun();
     try {
         const link = await acc('login_link', { user: account.user });
-        showLoginLink({ ...account, ...link }, onChange);
+        if (live()) showLoginLink({ ...account, ...link }, onChange);
     } catch (err) {
-        showToast(err.message, 'error', 6000);
+        if (live()) showToast(err.message, 'error', 6000);
     }
 }
 
@@ -156,12 +157,15 @@ async function loadRolesNote(id) {
  * @param {function} [onDone]
  */
 export async function openCreateCustomer(onDone) {
+    const live = modalRun();
     let territories = [];
     try {
         territories = await acc('territories');
     } catch (err) {
-        return showToast(err.message, 'error', 6000);
+        if (live()) showToast(err.message, 'error', 6000);
+        return;
     }
+    if (!live()) return;
     const body = html`
         <label class="npp-cn-flabel" for="npp-nc-name">Tên NPP *</label>
         <input id="npp-nc-name" class="npp-cn-input npp-w-full" placeholder="VD: NPP Hải Dương — Anh Tuấn">

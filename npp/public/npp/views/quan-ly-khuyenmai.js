@@ -50,7 +50,7 @@ let _payNpp = '';         // lọc NPP (customer, '' = mọi NPP) — server-sid
 let _payPrograms = [];    // option chương trình (lấy từ lần tải KHÔNG lọc chương trình)
 let _payNpps = [];        // option NPP [{v, label, n}] dựng từ rows (lần tải KHÔNG lọc NPP)
 let _payf = { status: '', owner: '', q: '' };   // lọc danh sách (client-side)
-let _boxSeq = 0;          // modal trả thưởng / mục Trả thưởng trong modal lượt: bỏ kết quả nếu modal đã đổi
+let _boxSeq = 0;          // mục Trả thưởng trong modal lượt: bỏ kết quả nếu modal đã đổi
 
 // Điều hướng giữa các modal lồng nhau: mỗi hàm mở modal nhận thêm `back` — một
 // hàm mở LẠI màn trước. Có back → hiện "← Quay lại"; không có (mở từ trang) →
@@ -218,7 +218,7 @@ async function participationModal(name, back) {
             document.getElementById('pa-approve').addEventListener('click', () => approveP(name));
             document.getElementById('pa-reject').addEventListener('click', () => rejectP(name));
         }
-        if (rejected) document.getElementById('pa-reapprove').addEventListener('click', () => approveP(name, 'tc'));
+        if (rejected) document.getElementById('pa-reapprove').addEventListener('click', () => approveP(name));
         bindBack(back);
         const pl = document.getElementById('pa-point');
         // Giữ nguyên chuỗi back: từ chi tiết điểm bán quay lại ĐÚNG modal này.
@@ -230,10 +230,11 @@ async function participationModal(name, back) {
     }
 }
 
-async function approveP(name, backTab) {
+async function approveP(name) {
+    const live = modalRun();
     try {
         await api.call('npp.api.promo_admin.approve_participation', { name });
-        closeModal(); showToast('Đã duyệt', 'success'); loadTab(backTab || 'cd');
+        decided('Đã duyệt', live);
     } catch (err) { showToast('Lỗi: ' + ((err && err.message) || ''), 'error'); }
 }
 
@@ -241,10 +242,19 @@ async function rejectP(name) {
     const reason = window.prompt('Lý do từ chối:');
     if (reason === null) return;
     if (!reason.trim()) return showToast('Cần nhập lý do từ chối', 'warning');
+    const live = modalRun();
     try {
         await api.call('npp.api.promo_admin.reject_participation', { name, reason });
-        closeModal(); showToast('Đã từ chối', 'success'); loadTab('cd');
+        decided('Đã từ chối', live);
     } catch (err) { showToast('Lỗi: ' + ((err && err.message) || ''), 'error'); }
+}
+
+// Duyệt / từ chối xong → nạp lại ĐÚNG thứ đang xem (sub-tab, hoặc chương trình đang mở), nhóm đang xổ giữ
+// nguyên. Lượt nạp lại hỏng thì báo riêng: việc duyệt đã xong rồi. live: xem modalRun().
+function decided(msg, live) {
+    if (live()) closeModal();         // đã mở hộp khác trong lúc đợi thì để yên hộp đó
+    showToast(msg, 'success');
+    _reload().catch((err) => showToast('Chưa tải lại được danh sách: ' + ((err && err.message) || ''), 'error'));
 }
 
 // ─── Chương trình ─────────────────────────────────────────────────────────
@@ -768,19 +778,18 @@ function payChanged() {
 // Modal trả thưởng của 1 lượt: thông tin + 2 lần (ghi / sửa / xoá — quản lý kênh, kế toán)
 async function payoutModal(name, back) {
     if (!name) return;
-    const tok = ++_boxSeq;   // mở modal khác / đóng trong lúc tải → bỏ kết quả về muộn
-    const alive = () => tok === _boxSeq && !!document.querySelector('#npp-modal-mount.npp-show');
     showModal({ title: 'Đang tải…', body: '<div class="npp-skeleton" style="height:240px;"></div>' });
+    const live = modalRun();   // mở modal khác / đóng / sang màn khác trong lúc tải → bỏ kết quả về muộn
     let d;
     try {
         d = await api.call(PAY_EP.get, { name });
     } catch (err) {
-        if (!alive()) return;
+        if (!live()) return;
         showModal({ title: '⚠️ Lỗi', body: `${back ? backBar(back) : ''}${errBox(err && err.message)}` });
         bindBack(back);
         return;
     }
-    if (!alive()) return;
+    if (!live()) return;
     const row = ((_pay && _pay.rows) || []).find((r) => r.participation === name) || {};
     const pointName = row.point_name || row.display_point || name;
     const self = () => payoutModal(name, back);

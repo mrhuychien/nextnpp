@@ -3,7 +3,7 @@ import { formatDate, formatDateTime, formatNumber, escapeHtml, debounce } from '
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
-import { showModal, closeModal } from '../components/modal.js';
+import { showModal, closeModal, modalRun } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { paged, keepPages } from '../components/data-table.js';
 import { renderPointsMap, refreshMap } from '../components/map.js';
@@ -1397,8 +1397,9 @@ function openAssignModal(points, opts = {}) {
                 + (r.skipped ? ` · ${formatNumber(r.skipped)} điểm không đổi` : ''), 'success');
             if (onDone) onDone();
             updateBulkBar();
+            const live = modalRun();
             await loadOverview();
-            if (after) after();
+            if (after && live()) after();     // đã sang màn khác / mở hộp khác thì thôi
         } catch (err) {
             errToast(err);
             btn.disabled = false; btn.textContent = '✅ Xác nhận chuyển';

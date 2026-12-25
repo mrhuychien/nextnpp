@@ -1,11 +1,10 @@
 // Trình duyệt THẬT + server Frappe THẬT: nút "Làm mới" ở đầu trang hỏi lại máy chủ cho màn đang đứng rồi vẽ lại tại chỗ.
 // Từng có: nút chỉ phát sự kiện npp:refresh không ai nghe → 0 lượt gọi API mà vẫn báo "Đã làm mới dữ liệu".
 //   node real_ui_lammoi.js [http://127.0.0.1:8000]      (chạy reset.sh trước)
-const { BASE, ok, mk, giu, sua, gia, hong, khuyenMai, cho, yen, step, cmds, open, sang, text, toasts, hash, api, charts, kich, chay } = require('./ui_chung.js');
+const { BASE, ok, mk, giu, den, sua, gia, hong, khuyenMai, cho, yen, step, cmds, open, sang, text, toasts, hash, api, charts, kich, chay } = require('./ui_chung.js');
 const NUT = '#npp-btn-refresh', XONG = 'ℹ Đã làm mới dữ liệu', LOI = 'Máy chủ bận (thử)', HONG = '✕ Chưa làm mới được dữ liệu: ' + LOI;
 const nav = (r) => `.npp-nav-item[data-route="${r}"]`;
 const the = (p, ma, sel = '') => p.locator(`.npp-product-card[data-code="${ma}"] ${sel}`);
-const den = (p, g) => cho(p, () => g.co, 'thấy lượt gọi cần giữ');
 const lamMoi = async (p) => { await toasts(p); return step(p, () => p.click(NUT)); };      // trả các hàm API đã gọi
 const tat = (p) => p.locator(NUT).isDisabled();
 const soTien = (s) => Number(s.replace(/\D/g, ''));

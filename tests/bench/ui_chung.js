@@ -1,5 +1,5 @@
-// Đồ nghề chung của real_ui_roiman.js và real_ui_lammoi.js: đăng nhập, ghi lại lượt gọi API + thông báo, chờ màn
-// yên, và can thiệp vào lượt gọi API (giữ lại giao sau, sửa số liệu, làm hỏng). Còn lại là server Frappe THẬT.
+// Đồ nghề chung của real_ui_roiman.js, real_ui_lammoi.js và real_ui_giucho.js: đăng nhập, ghi lại lượt gọi API + thông
+// báo, chờ màn yên, và can thiệp vào lượt gọi API (giữ lại giao sau, sửa số liệu, làm hỏng). Còn lại là server Frappe THẬT.
 // Bench thử không có app salep nên riêng màn khuyến mại chạy trên số liệu giả (khuyenMai).
 const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://127.0.0.1:8000';
@@ -21,11 +21,11 @@ async function mk(browser, viewport, usr, pwd) {
   await ctx.route((u) => u.origin !== new URL(BASE).origin, (r) => (r.request().url().includes('/chart.js')
     ? r.fulfill({ contentType: 'text/javascript', body: CHART }) : r.fulfill({ contentType: 'text/css', body: '' })));
   const p = await ctx.newPage(); p.setDefaultTimeout(15000);
-  Object.assign(p, { errs: [], calls: [], flying: 0, held: 0, rules: [] });
+  Object.assign(p, { errs: [], calls: [], flying: new Set(), held: 0, rules: [] });
   p.on('pageerror', (e) => p.errs.push('pageerror: ' + e));
   p.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !t.startsWith('Failed to load resource')) p.errs.push('console: ' + (t.length > 400 ? '…' + t.slice(-300) : t)); });
-  p.on('request', (r) => { p.flying++; const a = apiOf(r); if (a) p.calls.push(a); });
-  p.on('requestfinished', () => p.flying--); p.on('requestfailed', () => p.flying--);
+  p.on('request', (r) => { p.flying.add(r); const a = apiOf(r); if (a) p.calls.push(a); });
+  p.on('requestfinished', (r) => p.flying.delete(r)); p.on('requestfailed', (r) => p.flying.delete(r));
   // Lượt gọi API đi qua các luật đang đặt cho nó, mới đặt trước; hết luật thì hỏi máy chủ thật.
   await p.route((u) => u.origin === new URL(BASE).origin, async (r) => {
     const a = apiOf(r.request()), luat = a ? p.rules.filter((x) => (x.cmd === '*' || x.cmd === a.cmd) && x.skip-- <= 0) : [];
@@ -65,23 +65,48 @@ function giu(p, cmd, skip = 0) {
   const g = { co: '', giao: (loi) => { bo(); mo(loi); } };      // co = tên hàm đang bị giữ
   return g;
 }
+/** Chờ tới lúc lượt cần giữ đã bay đi (và bị giữ lại). */
+const den = (p, g) => cho(p, () => g.co, 'thấy lượt gọi cần giữ');
 
 // Ba hàm dưới: mọi lượt `cmd` từ giờ… Trả hàm thôi can thiệp.
 /** …trả số liệu đã qua doi(số liệu, tham số). */
 const sua = (p, cmd, doi) => dat(p, cmd, async (a, hoi) => DUOC(doi(JSON.parse(String((await hoi()).body)).message, a.args)));
-/** …trả số liệu giả, không hỏi máy chủ. */
-const gia = (p, cmd, ra) => dat(p, cmd, () => DUOC(ra));
+/** …trả số liệu giả, không hỏi máy chủ. `ra` là hàm thì tính theo tham số của lượt gọi. */
+const gia = (p, cmd, ra) => dat(p, cmd, (a) => DUOC(typeof ra === 'function' ? ra(a.args) : ra));
 /** …hỏng. */
 const hong = (p, cmd, exception) => dat(p, cmd, () => LOI(exception));
 
-/** Số liệu giả cho màn khuyến mại, đúng hình dạng npp.api.promo.* / promo_admin.* trả về. */
+/** Số liệu giả cho màn khuyến mại, đúng hình dạng npp.api.promo.* / promo_admin.* trả về. Trả 3 lượt tham gia giả:
+ *  duyệt / từ chối trên màn thì đổi trạng thái ngay trong đó, lượt hỏi sau thấy trạng thái mới. */
 function khuyenMai(p) {
+  const NPPS = ['NPP Hải Dương', 'NPP Thái Bình'], DUYET = 'Đã duyệt', TU_CHOI = 'Từ chối';
   const diem = (i) => ({ name: 'DP-' + i, point_name: 'Điểm ' + i, address_line: i + ' Trần Phú', phone: null, is_active: true, owner_kind: 'npp', participated: false, participations: 0, approved: 0 });
   gia(p, 'promo.npp_overview', { customer: 'NPP Hải Dương', totals: { points: 45, active_points: 45 }, programs: [], staff: [], points: Array.from({ length: 45 }, (_, i) => diem(i + 1)) });
   gia(p, 'promo.npp_participations', []);
   gia(p, 'promo.payout_progress', { totals: {}, programs: [], rows: [] });
-  gia(p, 'promo_admin.pending_participations', [{ name: 'DPT-1', point_name: 'Điểm 1', npp: 'NPP Hải Dương', program_name: 'Trưng bày Tết', workflow_state: 'Chờ duyệt' }]);
-  gia(p, 'promo_admin.points_by_npp', { total: 2, npps: ['NPP Hải Dương', 'NPP Thái Bình'].map((c, i) => ({ customer: c, customer_name: c, count: 1, active: 1, points: [diem(i + 1)] })) });
+
+  const ct = { name: 'CT-1', program: 'CT-1', program_name: 'Trưng bày Tết', status: 'Đang chạy' };
+  const luot = [[NPPS[0], 'Chờ duyệt'], [NPPS[0], 'Chờ duyệt'], [NPPS[1], TU_CHOI]].map(([npp, workflow_state], i) => ({
+    name: 'DPT-' + (i + 1), display_point: 'DP-' + (i + 1), point_name: 'Điểm ' + (i + 1), npp, staff: 'Chị Lan', program_name: ct.program_name, workflow_state }));
+  const chuaXet = () => luot.filter((x) => x.workflow_state !== DUYET && x.workflow_state !== TU_CHOI);
+  const daDuyet = (rows) => rows.filter((x) => x.workflow_state === DUYET).length;
+  const xet = (workflow_state) => (a) => Object.assign(luot.find((x) => x.name === a.name), { workflow_state, reject_reason: a.reason });
+  gia(p, 'promo_admin.pending_participations', chuaXet);
+  gia(p, 'promo_admin.rejected_participations', () => luot.filter((x) => x.workflow_state === TU_CHOI));
+  gia(p, 'promo_admin.state_summary', () => ({ total: luot.length, by_state: {}, points: luot.length, programs: 1 }));
+  gia(p, 'promo_admin.programs', () => [{ ...ct, participations: luot.length, approved: daDuyet(luot), pending: chuaXet().length, npp_count: 2 }]);
+  gia(p, 'promo_admin.program_detail', () => ({
+    program: ct, totals: { participations: luot.length, pending: chuaXet().length, approved: daDuyet(luot) }, coverage: {}, points: [], by_npp: [], pending: chuaXet(),
+    by_staff: [{ full_name: 'Chị Lan', total: luot.length, approved: daDuyet(luot), items: luot }],
+    participants_by_npp: NPPS.map((c) => { const items = luot.filter((x) => x.npp === c); return { customer: c, customer_name: c, approved: daDuyet(items), items }; }) }));
+  gia(p, 'promo_admin.participation_detail', (a) => { const x = luot.find((y) => y.name === a.name);
+    return { participation: x, point: { point_name: x.point_name }, program: ct, npp: x.npp, staff: x.staff, image_groups: [{ label: 'Ảnh trưng bày', images: [{ url: '/assets/frappe/images/frappe-favicon.svg' }] }] }; });
+  gia(p, 'promo_admin.approve_participation', xet(DUYET));
+  gia(p, 'promo_admin.reject_participation', xet(TU_CHOI));
+  gia(p, 'promo_admin.payout_progress', { totals: {}, programs: [], rows: [{ participation: 'DPT-1', point_name: 'Điểm 1' }] });
+  gia(p, 'promo_admin.participation_payouts', { eligible: true, rounds: [] });
+  gia(p, 'promo_admin.points_by_npp', { total: 2, npps: NPPS.map((c, i) => ({ customer: c, customer_name: c, count: 1, active: 1, points: [diem(i + 1)] })) });
+  return luot;
 }
 
 /** Chờ `dk()` đúng, tối đa 20 giây. */
@@ -94,7 +119,7 @@ async function yen(p, som = () => false) {
   let calm = 0;
   await cho(p, async () => {
     if (som()) return true;
-    const busy = p.flying > p.held || (!p.held && await p.locator('#npp-view .npp-skeleton:visible').count());
+    const busy = p.flying.size > p.held || (!p.held && await p.locator('#npp-view .npp-skeleton:visible').count());
     calm = busy ? 0 : calm + 1;
     return calm > 6;
   }, 'yên');
@@ -106,12 +131,15 @@ async function step(p, act) {
   return cmds(p);
 }
 const cmds = (p) => p.calls.map((c) => c.cmd).sort().join(', ');
-const open = async (p, hash) => { await p.goto('about:blank'); return step(p, () => p.goto(BASE + '/npp' + hash)); };
+/** Mở trang từ đầu. Lượt gọi vừa xong mà rời trang ngay thì Playwright có khi không báo là đã xong → quên các lượt của trang cũ. */
+const open = async (p, hash) => { await p.goto('about:blank'); p.flying.clear(); return step(p, () => p.goto(BASE + '/npp' + hash)); };
 const sang = (p, hash) => p.evaluate((h) => { location.hash = h; }, hash);
 
 const text = (p, sel = '#npp-view') => p.locator(sel).innerText();
 const toasts = (p) => p.evaluate(() => window.__toasts.splice(0));      // đọc xong thì xoá
 const title = (p) => p.textContent('#npp-header-title');
+/** Tên hộp thoại đang mở ('' = không có hộp nào). */
+const hop = (p) => p.evaluate(() => document.querySelector('#npp-modal-mount.npp-show h3')?.textContent.trim() || '');
 const hash = (p) => decodeURIComponent(new URL(p.url()).hash);
 const api = (p, method, args) => p.evaluate(([method, args]) => new Promise((res, rej) => {
   const hong = () => rej(new Error('gọi hỏng ' + method));
@@ -133,4 +161,4 @@ function chay(fn) {
   })().catch((e) => { console.error('CRASH', String(e.stack || e).slice(0, 900)); process.exit(2); });
 }
 
-module.exports = { BASE, ok, mk, giu, sua, gia, hong, khuyenMai, cho, yen, step, cmds, open, sang, text, toasts, title, hash, api, charts, kich, chay };
+module.exports = { BASE, ok, mk, giu, den, sua, gia, hong, khuyenMai, cho, yen, step, cmds, open, sang, text, toasts, title, hop, hash, api, charts, kich, chay };

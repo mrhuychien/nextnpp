@@ -61,9 +61,10 @@ export async function render({ container }) {
     return load();
 }
 
-/** Nút Làm mới: mục tiêu đang gõ mà chưa lưu thì giữ lại trên bảng mới. */
+/** Nút Làm mới. */
 export const refresh = () => load(true);
 
+/** keep: mục tiêu đang gõ mà chưa lưu thì giữ lại trên bảng mới; hỏng thì giữ bảng cũ. */
 function load(keep = false) {
     const root = document.getElementById('npp-tg-table');
     return loadInto(root, {
@@ -170,14 +171,18 @@ function applyPaste() {
     showToast(`Đã áp dụng ${ok} dòng${miss ? `, ${miss} dòng không khớp` : ''} — kiểm tra rồi “Lưu tất cả”`, ok ? 'success' : 'error');
 }
 
+/** Lưu 1 NPP rồi tải lại để cập nhật % đạt + tổng. Số đang gõ ở các NPP khác giữ nguyên. */
 async function saveTarget(customer, root) {
-    const input = root.querySelector(`.npp-tg-input[data-c="${CSS.escape(customer)}"]`);
-    const amount = parseFloat(input.value) || 0;
+    const input = () => root.querySelector(`.npp-tg-input[data-c="${CSS.escape(customer)}"]`);
+    const sent = input().value;
     try {
-        await api.call('npp.api.manager.set_target', { customer, amount });
-        showToast('Đã lưu mục tiêu', 'success');
-        load();          // tải lại để cập nhật % đạt + tổng
+        await api.call('npp.api.manager.set_target', { customer, amount: parseFloat(sent) || 0 });
     } catch (err) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
+        return;
     }
+    showToast('Đã lưu mục tiêu', 'success');
+    // Ô vừa lưu không còn là "gõ mà chưa lưu" → lấy số máy chủ; gõ tiếp trong lúc đợi lưu thì vẫn giữ.
+    if (input()) input().defaultValue = sent;
+    load(true).catch((err) => showToast('Chưa tải lại được bảng: ' + (err.message || ''), 'error'));
 }
