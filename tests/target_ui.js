@@ -1,0 +1,305 @@
+// Màn 🎯 Mục tiêu (#/ql-target) trên trình duyệt thật, KHÔNG cần bench: www/npp.html + JS thật của app; máy chủ là bản giả ngay
+// trong file này, giữ danh sách NPP trong bộ nhớ (tên và số đều bịa). Phần máy chủ thật kiểm riêng ở tests/target_check.py.
+//   NODE_PATH=$(npm root -g) node tests/target_ui.js          (cần playwright + chromium; thoát 0 = đạt)
+const { chromium } = require('playwright');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const APP = path.join(process.env.NPP_ROOT || path.join(__dirname, '..'), 'npp');
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const same = (got, want, m) => { const [g, w] = [got, want].map((x) => JSON.stringify(x)); ok(g === w, g === w ? m : `${m}\n     được ${g}\n     cần  ${w}`); };
+
+// ── Máy chủ giả ──────────────────────────────────────────────────────────
+const [A, B, C, D, E, F] = ['NPP Thử Nghiệm A', 'KH-0002', 'NPP Thử Nghiệm C', 'NPP Thử Nghiệm D, kho 2', 'KH-0005', 'KH-0006'];
+/** [mã, tên, mục tiêu tháng đang lưu, doanh số tháng, gợi ý]; hai NPP cuối trùng tên. */
+const LIST = [[A, A, 100e6, 80e6, 120e6], [B, 'NPP Thử Nghiệm B', 0, 30e6, 40e6], [C, C, 150, 60e6, 70e6], [D, D, 0, 0, 0],
+    [E, 'NPP Thử Nghiệm E', 50e6, 55e6, 60e6], [F, 'NPP Thử Nghiệm E', 0, 5e6, 6e6]];
+let rows, calls, gate, refuse, busy = 0;
+const reset = () => { rows = LIST.map(([customer, customer_name, monthly_target, revenue, suggested]) => ({ customer, customer_name, territory: 'Hà Nội', monthly_target, revenue, suggested })); calls = []; gate = null; refuse = null; };
+const API = {
+    targets({ months }) {
+        const n = Number(months), out = rows.map((r) => ({ ...r, revenue: r.revenue * n, target: r.monthly_target * n, attainment_pct: r.monthly_target ? r.revenue / r.monthly_target * 100 : null }));
+        const sum = (k) => out.reduce((t, r) => t + r[k], 0);
+        return { months: n, rows: out, expected_pace_pct: 50, totals: { target: sum('target'), revenue: sum('revenue'), attainment_pct: sum('target') ? sum('revenue') / sum('target') * 100 : null } };
+    },
+    set_target({ customer, amount }) { rows.find((r) => r.customer === customer).monthly_target = Number(amount); return { customer, monthly_target: Number(amount) }; },
+    set_targets_bulk({ data }) { JSON.parse(data).forEach((x) => API.set_target(x)); return { updated: JSON.parse(data).length }; },
+};
+const VALUES = { npp_v: 'thu', 'npp_v | tojson': '"thu"', 'frappe.utils.now()': 'thu', '(is_manager or 0)|tojson': '1' };   // biến jinja của trang
+const shell = () => `<!doctype html><meta charset="utf-8"><script>${FRAPPE}</script>` + fs.readFileSync(path.join(APP, 'www', 'npp.html'), 'utf8')
+    .replace(/\{% block title %\}.*?\{% endblock %\}|\{%.*?%\}/g, '').replace(/\{\{\s*(.*?)\s*\}\}/g, (_, k) => VALUES[k] ?? (/tojson/.test(k) ? '""' : ''));
+/** Như frappe.call của trang web: đối tượng thành JSON, lỗi 417 về error(thân), mọi lỗi về fail của jqXHR. */
+const FRAPPE = `window.frappe = { call({ method, args, callback, error }) {
+    const b = new URLSearchParams(), hong = [];
+    for (const [k, v] of Object.entries(args || {})) b.append(k, v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    fetch('/api/method/' + method, { method: 'POST', body: b }).then(async (r) => {
+        const d = await r.json();
+        if (r.ok) callback(d); else { if (r.status === 417) error(d); hong.forEach((f) => f({ status: r.status, responseJSON: d })); }
+    }).catch(() => hong.forEach((f) => f({ status: 0, statusText: 'mất mạng' })));
+    return { fail(f) { hong.push(f); } };
+} };`;
+const MIME = { '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x'), send = (code, type, body) => { res.writeHead(code, { 'Content-Type': `${type}; charset=utf-8` }); res.end(body); };
+    if (url.pathname === '/npp') return send(200, 'text/html', shell());
+    if (url.pathname.startsWith('/assets/npp/')) {
+        const f = path.join(APP, 'public', url.pathname.slice('/assets/npp/'.length));
+        return fs.existsSync(f) ? send(200, MIME[path.extname(f)] || 'application/octet-stream', fs.readFileSync(f)) : send(404, 'text/plain', '');
+    }
+    if (!url.pathname.startsWith('/api/method/')) return send(404, 'text/plain', '');
+    let body = '';
+    for await (const c of req) body += c;
+    const name = url.pathname.split('.').pop(), args = Object.fromEntries(new URLSearchParams(body));
+    if (!API[name]) return send(404, 'application/json', '{}');
+    busy++;
+    res.on('finish', () => { busy--; });
+    calls.push({ name, ...args, ...(args.data ? { data: JSON.parse(args.data) } : {}) });
+    const says = refuse && name !== 'targets' ? refuse : null, read = name === 'targets' ? API.targets(args) : null;
+    if (gate) await gate(name, args);
+    if (says) return send(417, 'application/json', JSON.stringify({ exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message: says })]) }));
+    send(200, 'application/json', JSON.stringify({ message: read || API[name](args) }));
+});
+const writes = () => calls.filter((c) => c.name !== 'targets').map(({ name, ...x }) => [name, x]);
+/** Giữ các lời gọi khớp which(tên, tham số): lời ghi chưa ghi, lời đọc đã đọc xong mà chưa trả lời. → hàm thả hết, hay chỉ một tên. */
+function hold(which) {
+    const held = [];
+    gate = (name, args) => (which(name, args) ? new Promise((go) => held.push([name, go])) : null);
+    return (only) => { if (!only) gate = null; held.forEach(([name, go]) => { if (!only || name === only) go(); }); };
+}
+
+// ── Trình duyệt ──────────────────────────────────────────────────────────
+let browser;
+async function open({ width = 1200, height = 900 } = {}) {
+    reset();
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(5000);
+    page.errs = [];
+    page.on('pageerror', (e) => page.errs.push(String(e)));
+    await page.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());   // chữ, biểu tượng ở ngoài: không cần mạng
+    await page.goto(`http://127.0.0.1:${server.address().port}/npp#/ql-target`);
+    await page.waitForSelector('.npp-tg-input');
+    return page;
+}
+const row = (p, customer) => p.locator('#npp-tg-table tbody tr').nth(LIST.findIndex(([c]) => c === customer));
+const input = (p, customer) => row(p, customer).locator('.npp-tg-input');
+const values = (p, ...list) => Promise.all(list.map((c) => input(p, c).inputValue()));
+const text = (p, sel) => p.locator(sel).innerText({ timeout: 1000 }).catch(() => '(không có)');
+/** Gõ như người dùng: bôi đen, gõ từng phím, rời ô. */
+const type = async (p, customer, s) => { await input(p, customer).click(); await input(p, customer).press('Control+a'); await input(p, customer).press('Delete'); await input(p, customer).pressSequentially(s); await input(p, customer).blur(); };
+const save = (p, customer) => row(p, customer).locator('.npp-tg-save').click();
+const toast = async (p) => { const t = p.locator('.npp-toast').last(); await t.waitFor({ timeout: 3000 }).catch(() => {}); return (await t.innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' ').slice(2); };
+const quiet = async (p) => { do { await p.waitForTimeout(80); } while (busy); await p.waitForTimeout(80); };   // mọi lời gọi đã trả lời, trang đã vẽ xong
+async function paste(p, s) {
+    if (!(await p.locator('#npp-tg-paste').isVisible())) await p.click('summary');
+    await p.fill('#npp-tg-paste', s);
+    await p.click('#npp-tg-apply');
+}
+
+const TESTS = {
+    async 'đọc số: mọi cách viết quen dùng'() {
+        const p = await open();
+        const got = await p.evaluate(async (list) => {
+            const m = await import('/assets/npp/npp/lib/money.js').catch(() => null);
+            return m && list.map((s) => m.readMoney(s).value);
+        }, ['150.000.000', '150,000,000', '150 000 000', '150\u00a0000\u00a0000', '150000000', '150.000.000 đ', '150.000.000₫', 'VNĐ 150.000.000', '150tr', '150 triệu', '1,5 tỷ', '1.5 tỷ', '0.150 tỷ', '150000000.00', '0150.000.000', '', '0']);
+        same(got, [...Array(10).fill(150e6), 1.5e9, 1.5e9, ...Array(3).fill(150e6), 0, 0], 'đọc đúng');
+        const bad = await p.evaluate(async (list) => {
+            const m = await import('/assets/npp/npp/lib/money.js').catch(() => null);
+            return m && list.filter((s) => m.readMoney(s).value !== null || !m.readMoney(s).why);
+        }, ['150', '1.5', '1,5', '15.00', '150.000,000', '1,250 tỷ', '98000000,150000000', '150.00.000', '-150.000.000', '(150.000.000)', 'abc', '150 tr/tháng', '1e9', '150%', '2.000 tỷ']);
+        same(bad, [], 'số có hai cách hiểu, quá nhỏ, âm, chữ lạ: không đoán, có lý do');
+    },
+    async 'dán: số viết có dấu chấm, phẩy, đơn vị'() {
+        const p = await open();
+        await paste(p, `${A}\t150.000.000\nkh-0002\t150,000,000\n${C}, 90 tr\n${D}, 1,5 tỷ`);
+        same(await values(p, A, B, C, D), ['150.000.000', '150.000.000', '90.000.000', '1.500.000.000'], 'điền đúng số vào bảng');
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same(writes(), [['set_targets_bulk', { data: [[A, 150e6], [B, 150e6], [C, 90e6], [D, 1.5e9]].map(([customer, amount]) => ({ customer, amount })) }]], 'gửi lên đúng số đồng');
+        await p.reload();
+        await p.waitForSelector('.npp-tg-input');
+        same(await values(p, A, B, C, D), ['150.000.000', '150.000.000', '90.000.000', '1.500.000.000'], 'tải lại trang vẫn đúng');
+    },
+    async 'dán: dòng không chắc thì không điền, nêu lý do'() {
+        const p = await open(), before = await values(p, A, B, C, D, E, F);
+        await paste(p, `NPP\tMục tiêu\n${A}\t98.000.000\t150.000.000\nKH-0002\t98.000.000\t\nNPP Không Có\t5.000.000\nNPP Thử Nghiệm E\t70.000.000\n${C}\t1.5\n${D}\n${D}\t-98.000.000\t150.000.000`);
+        same(await values(p, A, B, C, D, E, F), before, 'không ô nào bị đổi');
+        const says = await text(p, '#npp-tg-bad');
+        same([1, 2, 3, 4, 5, 6, 7, 8].filter((n) => !says.includes(`Dòng ${n} `)), [], 'kể đủ tám dòng');
+        ok(/hai cột số/.test(says) && /cột cuối đang trống/.test(says) && /2 NPP cùng tên này/.test(says) && /không có số tiền/.test(says), 'mỗi dòng một lý do: ' + says.replace(/\s+/g, ' ').slice(0, 400));
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same(writes(), [], 'bấm Lưu tất cả: không có gì để ghi');
+        const twins = await p.evaluate(async (list) => {
+            const m = await import('/assets/npp/npp/lib/money.js').catch(() => null);
+            return m && m.readPasted(`${list[0]}\t90.000.000`, list.map((c) => ({ customer: c, customer_name: c }))).hits.size;
+        }, [A, A.replace(' ', '  ')]);
+        same(twins, 0, 'hai mã chỉ khác nhau dấu cách: không chọn thay');
+    },
+    async 'gõ tay 150.000.000 rồi Lưu; các ô khác giữ nguyên'() {
+        const p = await open();
+        await type(p, B, '70 tr');
+        await type(p, A, '150.000.000');
+        same(await values(p, A, B), ['150.000.000', '70.000.000'], 'rời ô: hiện lại số đã hiểu');
+        await save(p, A);
+        await quiet(p);
+        same(writes(), [['set_target', { customer: A, amount: '150000000' }]], 'gửi đúng 150 triệu');
+        same(await values(p, A, B), ['150.000.000', '70.000.000'], 'ô chưa lưu của NPP khác còn nguyên');
+        ok((await row(p, A).innerText()).includes('53%'), '% đạt tính lại theo mục tiêu mới');
+        same((await text(p, '#npp-tg-totals .npp-kpi-card:first-child .npp-kpi-value')), '200 tr', 'tổng mục tiêu tính lại');
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same(writes().slice(1), [['set_targets_bulk', { data: [{ customer: B, amount: 70e6 }] }]], 'Lưu tất cả: chỉ ghi ô còn lại');
+    },
+    async 'gõ chữ không đọc được: không ghi, không coi là 0'() {
+        const p = await open(), height = async () => (await row(p, B).boundingBox()).height, before = await height();
+        await type(p, A, '150.00.000');
+        await save(p, A);
+        ok(/^Chưa lưu/.test(await toast(p)), 'Lưu một NPP: báo chưa lưu');
+        await p.click('#npp-tg-saveall');
+        ok((await toast(p)).includes(A), 'Lưu tất cả: nêu tên NPP chưa đọc được số');
+        await quiet(p);
+        same([writes(), await values(p, A)], [[], ['150.00.000']], 'không gửi gì, chữ đang gõ còn nguyên');
+        await row(p, A).getByText('không rõ dấu chấm').waitFor().catch(() => {});
+        ok(/không rõ/.test(await row(p, A).innerText()), 'lý do nằm ngay dưới ô');
+        same(await height(), before, 'câu lý do không ép các cột khác xuống dòng');
+        await input(p, A).press('1');
+        ok(!/không rõ/.test(await row(p, A).innerText()), 'gõ tiếp là câu lý do cũ mất');
+        await type(p, A, '150.000.000');
+        await p.waitForTimeout(400);
+        ok(!/không rõ/.test(await row(p, A).innerText()), 'gõ lại đúng thì hết báo');
+        await input(p, A).fill('abc');   // chưa rời ô: lý do hiện ra lúc rời ô, tức là giữa cú bấm dưới đây
+        await row(p, B).locator('.npp-tg-save').click({ delay: 120 });
+        await quiet(p);
+        same(writes(), [['set_target', { customer: B, amount: '0' }]], 'bấm Lưu dòng dưới ngay sau đó: cú bấm không trượt');
+    },
+    async 'để trống = bỏ mục tiêu, nói rõ'() {
+        const p = await open();
+        await type(p, A, '');
+        await save(p, A);
+        ok(/bỏ mục tiêu/i.test(await toast(p)), 'báo là đã bỏ mục tiêu: ' + await toast(p));
+        await quiet(p);
+        same(writes(), [['set_target', { customer: A, amount: '0' }]], 'ghi 0');
+        ok(/chưa đặt/.test(await row(p, A).innerText()), '% đạt về "chưa đặt"');
+    },
+    async 'mục tiêu đã lưu dưới 1.000đ: báo để nhập lại'() {
+        const p = await open(), warn = () => text(p, '#npp-tg-tiny');
+        ok((await warn()).includes(C), 'nêu tên NPP: ' + await warn());
+        await type(p, C, '150.000.000');
+        await save(p, C);
+        await quiet(p);
+        same(await warn(), '', 'nhập lại xong thì hết báo');
+    },
+    async 'máy chủ từ chối: hiện đúng câu, giữ số đang gõ'() {
+        const p = await open();
+        await type(p, A, '150.000.000');
+        refuse = 'Khách này đang bị khoá.';
+        await save(p, A);
+        ok((await toast(p)).includes(refuse), 'câu của máy chủ');
+        await quiet(p);
+        same(await values(p, A), ['150.000.000'], 'số đang gõ còn nguyên');
+        refuse = null;
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same(writes().slice(1), [['set_targets_bulk', { data: [{ customer: A, amount: 150e6 }] }]], 'lưu lại được');
+    },
+    async 'điền gợi ý: chỉ ô chưa có mục tiêu'() {
+        const p = await open();
+        await type(p, F, 'chưa rõ');
+        await p.click('#npp-tg-fill');
+        same(await values(p, A, B, D, E, F), ['100.000.000', '40.000.000', '0', '50.000.000', 'chưa rõ'], 'B được điền; ô đã có số, ô đang gõ dở giữ nguyên');
+        await row(p, A).locator('.npp-tg-use').click();
+        same(await values(p, A), ['120.000.000'], 'bấm "dùng" ở một dòng');
+    },
+    async 'đổi kỳ: số chưa lưu còn nguyên, trả lời về muộn bị bỏ'() {
+        const p = await open();
+        await paste(p, `${B}\t70.000.000`);
+        const release = hold((name, { months }) => name === 'targets' && months === '3');
+        await p.selectOption('#npp-tg-period', '3');
+        await p.selectOption('#npp-tg-period', '6');
+        await p.waitForFunction(() => document.querySelector('#npp-tg-totals').innerText.includes('1,4 tỷ'), null, { timeout: 3000 }).catch(() => {});
+        release();
+        await quiet(p);
+        ok((await text(p, '#npp-tg-totals')).includes('1,4 tỷ'), 'doanh số của kỳ chọn sau cùng (6 tháng)');
+        same(await values(p, B), ['70.000.000'], 'số vừa dán chưa lưu còn nguyên');
+    },
+    async 'đang lưu: bấm lần nữa không gửi hai lượt'() {
+        const p = await open();
+        await type(p, A, '150.000.000');
+        const release = hold((name) => name !== 'targets');
+        await save(p, A);
+        await save(p, A);
+        await p.waitForTimeout(200);
+        await type(p, A, '160.000.000');   // gõ tiếp trong lúc chờ
+        release();
+        await quiet(p);
+        same([writes().length, await values(p, A)], [1, ['160.000.000']], 'một lượt ghi; số gõ sau đó không bị ghi đè');
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same(rows.find((r) => r.customer === A).monthly_target, 160e6, 'lưu tiếp được số gõ sau');
+        await type(p, A, '170.000.000');
+        const free = hold(() => true);
+        await save(p, A);
+        await p.selectOption('#npp-tg-period', '3');
+        await p.waitForTimeout(150);
+        free('set_target');
+        await p.waitForTimeout(150);
+        free();
+        await quiet(p);
+        same(await values(p, A), ['170.000.000'], 'đổi kỳ khi đang lưu: bảng đọc lại sau khi ghi xong, không hiện mục tiêu cũ');
+    },
+    async 'rời màn khi đang tải, đang lưu: không lỗi'() {
+        const p = await open();
+        const release = hold(() => true);
+        await type(p, A, '150.000.000');
+        await save(p, A);
+        await p.selectOption('#npp-tg-period', '3');
+        await p.evaluate(() => { location.hash = '#/khong-co'; document.getElementById('npp-view').innerHTML = ''; });
+        await p.waitForTimeout(200);
+        release();
+        await quiet(p);
+        same(p.errs, [], 'không ném lỗi');
+    },
+    async 'điện thoại: không tràn ngang, bấm được nút Lưu'() {
+        for (const width of [320, 390]) {
+            const p = await open({ width, height: 800 });
+            await type(p, A, '150.00.000');
+            await p.waitForTimeout(400);
+            const out = await p.evaluate(() => [...document.querySelectorAll('#npp-tg-table tbody tr')].flatMap((tr) => {
+                const card = tr.getBoundingClientRect(), label = parseFloat(getComputedStyle(tr.querySelector('.npp-tg-cell, td:nth-child(3)'), '::before').width);
+                const box = (s) => tr.querySelector(s).getBoundingClientRect(), [i, b] = [box('.npp-tg-input'), box('.npp-tg-save')];
+                return [b.right > card.right && 'nút Lưu lố thẻ', i.left < card.left && 'ô nhập lố thẻ', Math.abs(i.top - b.top) > 8 && 'ô và nút khác dòng',
+                    i.top < tr.cells[2].getBoundingClientRect().top + 10 && i.left - card.left < label && 'ô đè lên nhãn'].filter(Boolean);
+            }));
+            same([await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), out], [0, []], `${width}px`);
+            await p.close();
+        }
+    },
+    async 'trang npp.html kê đủ module dùng chung trong importmap'() {
+        const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(shell())[1]).imports;
+        const files = ['lib', 'components'].flatMap((d) => fs.readdirSync(path.join(APP, 'public/npp', d)).filter((f) => f.endsWith('.js')).map((f) => `/assets/npp/npp/${d}/${f}`));
+        same(files.filter((f) => !map[f]), [], 'thiếu tên nào là trình duyệt giữ bản cũ của file đó tới một năm');
+    },
+};
+
+(async () => {
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+    const only = process.argv.slice(2);
+    for (const [name, run] of Object.entries(TESTS)) {
+        if (only.length && !only.some((x) => name.includes(x))) continue;
+        console.log(`── ${name}`);
+        await run().catch((e) => ok(false, `vỡ giữa chừng: ${String(e).split('\n')[0]}`));
+        for (const c of browser.contexts()) {
+            for (const p of c.pages()) if (p.errs.length) ok(false, `lỗi JS trên trang: ${p.errs.join(' | ')}`);
+            await c.close();
+        }
+    }
+    await browser.close();
+    server.close();
+    server.closeAllConnections();
+    console.log(fails ? `\n${fails} FAIL` : '\nALL PASS');
+    process.exit(fails ? 1 : 0);
+})();

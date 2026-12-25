@@ -304,6 +304,23 @@ Trên site đang chạy, sau `migrate → build → restart` (cả npp lẫn cus
 
 ---
 
+## Mục tiêu NPP (`#/ql-target`)
+
+Trước khi lên site (không cần bench): `python3 -B tests/target_check.py` (phần ghi ở máy chủ) và
+`NODE_PATH=$(npm root -g) node tests/target_ui.js` (màn hình; cần playwright + chromium).
+Trên site đang chạy, sau `restart`:
+
+- [ ] Chép hai cột tên NPP và mục tiêu từ Excel (số có dấu chấm hàng nghìn) → dán → "Áp dụng vào bảng": ô hiện đúng
+      số, dòng nào không điền được thì kể ra kèm lý do → "Lưu tất cả" → tải lại trang vẫn đúng.
+- [ ] Gõ `150.000.000`, `150 tr` hay `1,5 tỷ` vào một ô rồi rời ô → hiện lại đủ số. "Lưu" dòng đó → số đang gõ ở
+      NPP khác còn nguyên.
+- [ ] Gõ `150.00.000` → lý do hiện dưới ô; "Lưu" và "Lưu tất cả" đều không ghi.
+- [ ] Xoá trắng một ô rồi "Lưu" → báo "Đã bỏ mục tiêu của …".
+- [ ] Có dòng đỏ "… NPP đang có mục tiêu dưới 1.000đ" (số bản trước ghi nhầm) → nhập lại các NPP đó thì hết.
+- [ ] Số vừa lưu hiện đúng ở `/kd` › Quản lý kênh › Mục tiêu (hai app ghi chung `Customer.custom_monthly_target`).
+
+---
+
 ## Làm đơn gán cho NPP (`#/ql-ld`)
 
 Đã chạy trên bench thật: phần "LÀM ĐƠN" của `tests/bench/real_check.py` + `tests/bench/real_ui_lamdon.js`.

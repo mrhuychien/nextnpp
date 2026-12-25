@@ -29,6 +29,8 @@ NPP_GROUP = "NPP"
 RANK_A = 200_000_000
 RANK_B = 100_000_000
 DORMANT_DAYS = 14
+# Mục tiêu tháng nhận được (đồng): 0 = bỏ mục tiêu, còn lại từ 1.000 tới dưới 10^12 (cỡ cột Currency). Cùng ngưỡng với lib/money.js.
+TARGET_MIN, TARGET_MAX = 1_000, 10**12
 # Hàng bột (6 mã) — báo cáo NPP đã nhập bao nhiêu
 POWDER_CODES = ["BXSD", "BXRM", "BXMC", "BXCR", "SDKD", "RMKD"]
 
@@ -510,29 +512,50 @@ def targets(months: int = 1) -> dict:
                        "attainment_pct": (t_rev / t_target * 100) if t_target else None}}
 
 
+def _target_amount(value, customer: str) -> float:
+    """Số tiền gửi lên → mục tiêu để ghi. Chữ, trống, âm, quá cỡ thì báo lỗi chứ KHÔNG coi là 0: flt("abc") = 0 sẽ xoá mất
+    mục tiêu đang có. 1–999 đồng cũng không nhận: đó là "150.000.000" bị đọc dấu chấm hàng nghìn thành dấu thập phân, trang
+    mở từ bản trước vẫn gửi lên như vậy."""
+    try:
+        n = -1.0 if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        n = -1.0
+    if not 0 <= n < TARGET_MAX:   # gồm cả nan
+        frappe.throw(_("Mục tiêu của {0}: số tiền không hợp lệ.").format(customer))
+    if 0 < n < TARGET_MIN:
+        frappe.throw(_("Mục tiêu của {0}: {1}đ là quá nhỏ, có lẽ dấu chấm hàng nghìn đã bị đọc nhầm. "
+                       "Tải lại trang rồi nhập lại.").format(customer, f"{n:g}"))
+    return n
+
+
 @frappe.whitelist()
 def set_target(customer: str, amount) -> dict:
-    """Nhập/cập nhật mục tiêu doanh số THÁNG cho 1 NPP."""
+    """Nhập/cập nhật mục tiêu doanh số THÁNG cho 1 NPP (0 = bỏ mục tiêu)."""
     _guard()
     if not frappe.db.exists("Customer", customer):
         frappe.throw(_("Customer không tồn tại: {0}").format(customer))
-    frappe.db.set_value("Customer", customer, "custom_monthly_target", flt(amount))
-    return {"customer": customer, "monthly_target": flt(amount)}
+    amount = _target_amount(amount, customer)
+    frappe.db.set_value("Customer", customer, "custom_monthly_target", amount)
+    return {"customer": customer, "monthly_target": amount}
 
 
 @frappe.whitelist()
 def set_targets_bulk(data) -> dict:
-    """Nhập target hàng loạt: data = [{customer, amount}]."""
+    """Nhập target hàng loạt: data = [{customer, amount}]. Một số tiền sai thì không ghi dòng nào.
+    Trả {updated: số NPP đã ghi, missing: [mã không còn trên hệ thống]}."""
     _guard()
     if isinstance(data, str):
         data = frappe.parse_json(data)
-    n = 0
+    amounts = {}
     for row in (data or []):
         cust = (row.get("customer") or "").strip()
-        if cust and frappe.db.exists("Customer", cust):
-            frappe.db.set_value("Customer", cust, "custom_monthly_target", flt(row.get("amount")))
-            n += 1
-    return {"updated": n}
+        if cust:
+            amounts[cust] = _target_amount(row.get("amount"), cust)
+    missing = [c for c in amounts if not frappe.db.exists("Customer", c)]
+    for cust, amount in amounts.items():
+        if cust not in missing:
+            frappe.db.set_value("Customer", cust, "custom_monthly_target", amount)
+    return {"updated": len(amounts) - len(missing), "missing": missing}
 
 
 def _acc(d: dict, k: str, v: float) -> None:
