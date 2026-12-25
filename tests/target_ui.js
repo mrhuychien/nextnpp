@@ -129,13 +129,13 @@ const TESTS = {
         const bad = await p.evaluate(async (list) => {
             const m = await import('/assets/npp/npp/lib/money.js').catch(() => null);
             return m && list.filter((s) => m.readMoney(s).value !== null || !m.readMoney(s).why);
-        }, ['150', '1.5', '1,5', '15.00', '150.000,000', '1,250 tỷ', '98000000,150000000', '150.00.000', '150000.000', '-150.000.000', '(150.000.000)', 'abc', '150 tr/tháng', '1e9', '150%', '2.000 tỷ']);
+        }, ['150', '1.5', '1,5', '15.00', '999,9', '150.000,000', '1,250 tỷ', '98000000,150000000', '150.00.000', '150000.000', '-150.000.000', '(150.000.000)', 'abc', '150 tr/tháng', '1e9', '150%', '2.000 tỷ']);
         same(bad, [], 'số có hai cách hiểu, quá nhỏ, âm, chữ lạ: không đoán, có lý do');
         const why = await p.evaluate(async (list) => {
             const m = await import('/assets/npp/npp/lib/money.js').catch(() => null);
             return m && list.map((s) => m.readMoney(s).why.split(/ \(|:/)[0]);
-        }, ['-5 tr', '(150.000.000)', ' -   ', ' -   ₫ ', '(chưa chốt)', '(Hà Nội) 150tr', '1 tỷ 200 triệu', '150', '1,5', '98.5', '2.000 tỷ', '150.00.000', '150000.000']);
-        same(why, ['số âm', 'số âm', 'không có số tiền', 'không có số tiền', 'không có số tiền', 'không đọc được số tiền', 'không đọc được số tiền', 'số quá nhỏ', 'số quá nhỏ', 'số quá nhỏ', 'số quá lớn', ...Array(2).fill('không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ')], 'lý do nói đúng cái sai');
+        }, ['-5 tr', '(150.000.000)', ' -   ', ' -   ₫ ', '(chưa chốt)', '(Hà Nội) 150tr', '1 tỷ 200 triệu', '150', '1,5', '98.5', '999,9', '2.000 tỷ', '150.00.000', '150000.000']);
+        same(why, ['số âm', 'số âm', 'không có số tiền', 'không có số tiền', 'không có số tiền', 'không đọc được số tiền', 'không đọc được số tiền', ...Array(4).fill('số quá nhỏ'), 'số quá lớn', ...Array(2).fill('không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ')], 'lý do nói đúng cái sai');
     },
     async 'dán: bảng có hai cột số thì không điền dòng nào'() {
         const p = await open(), NPP = [['K1', 'NPP Thử A'], ['K2', 'NPP Thử B'], ['K3', 'NPP Thử C']], JUST = 'chỉ chép cột NPP và cột mục tiêu', TWO = `có hai cột số: ${JUST}`, SEE = `có hai cột số (xem dòng 2): ${JUST}`;
@@ -151,6 +151,7 @@ const TESTS = {
             'dấu gạch ở giữa: chỉ hỏi lại dòng đó, cột tên tính theo từng dòng');
         same(await read(p, NPP, 'NPP Thử A→0912345678→150 tr', 'NPP Thử B→→90 tr', 'NPP Thử C→0912.345.678'), [[['K1', 150e6], ['K2', 90e6]], [[3, 'giống số điện thoại, không phải số tiền']]], 'cột số điện thoại: không phải cột số tiền, cũng không thành mục tiêu');
         same(await read(p, NPP, 'NPP Thử A→→80.000.000', 'NPP Không Có→150.000.000→61.000.000'), [[], [[1, SEE], [2, 'không có NPP nào tên hay mã này trong bảng']]], 'dòng của người không có trong bảng cũng cho biết bảng dán có hai cột số');
+        same(await read(p, NPP, '1.→NPP Thử A→→80.000.000', '2.→NPP Không Có→150.000.000→61.000.000'), [[], [[1, SEE], [2, 'không có NPP nào tên hay mã này trong bảng']]], '… cả khi các dòng đánh số "1."');
     },
     async 'dán: tên, mã, số lẫn nhau'() {
         const p = await open(), NPP = [['K1', 'NPP Thử'], ['K2', 'NPP Thử 2'], ['NPP H', 'NPP H'], ['NPP H - 1', 'NPP H'], ['K5', 'NPP "Hoa" F'], ['K6', 'Đại lý Số Tám'], ['K7', 'NPP Thử Thanh Hóa'], ['K8', 'NPP Thử Thuỷ'], ['K9', 'NPP Thử Hoà'], ['K10', 'NPP Thử Hòa'], ['K11', 'NPP Thử Bình Hòa'], ['K12', 'NPP Thử Thụy'], ['K13', 'Đại lý Số Tám 1368']];
@@ -260,7 +261,7 @@ const TESTS = {
             return (await values(p, A))[0];
         };
         for (const [from, keys, want] of [['100000000', ['End', '+0'], '1.000.000.000'], ['50000000', ['End', 'Backspace'], '5.000.000'], ['100000000', ['Home', 'Delete', '+2'], '200.000.000'], ['100000000', ['Home', '+1'], '1.100.000.000'],
-            ['100000000', ['Home', 'ArrowRight', 'Delete', '+5'], '150.000.000'], ['1500000000', ['End', ...Array(10).fill('Backspace'), '+ tỷ'], '1.500.000.000'],
+            ['100000000', ['Home', 'ArrowRight', 'Delete', '+5'], '150.000.000'], ['100000000', ['Home', 'Delete', '+2', 'End', 'Backspace'], '20.000.000'], ['1500000000', ['End', ...Array(10).fill('Backspace'), '+ tỷ'], '1.500.000.000'],
             ['100000000', ['Control+a', '+150.000.00'], '150.000.00'], ['100000000', ['End', '+.5000'], '100.000.000.5000'], ['100000000', ['Home', 'Delete'], '00.000.000']]) {
             const got = await edit(from, keys);
             if (got !== want) wrong.push([from, keys, got, want]);
@@ -432,8 +433,10 @@ const TESTS = {
         await save(p, A);
         await p.selectOption('#npp-tg-period', '3');
         await p.waitForTimeout(150);
+        const sums = await text(p, '#npp-tg-totals');
         free('set_target');
         await p.waitForTimeout(150);
+        same(await text(p, '#npp-tg-totals'), sums, 'đổi kỳ khi đang lưu: ghi xong mà bảng mới chưa về thì các ô tổng để yên');
         free();
         await quiet(p);
         same([await values(p, A), await toast(p)], [['170.000.000'], `Đã lưu mục tiêu của ${A}`], 'đổi kỳ khi đang lưu: bảng đọc lại sau khi ghi xong, không hiện mục tiêu cũ; vẫn báo đã lưu');
@@ -449,6 +452,14 @@ const TESTS = {
         await p.click('#npp-tg-saveall');
         await quiet(p);
         same([await toast(p), rows.find((r) => r.customer === E).monthly_target], ['Không có thay đổi để lưu', 65e6], '… và Lưu tất cả không ghi đè lên');
+        await type(p, A, '190.000.000');
+        const late = hold(() => true);
+        await save(p, A);
+        await type(p, A, '180.000.000');   // đổi ý ngay lúc đang lưu: gõ lại đúng số trước đó
+        await p.selectOption('#npp-tg-period', '3');
+        late();
+        await quiet(p);
+        same([rows.find((r) => r.customer === A).monthly_target, await values(p, A), await marks(p, A)], [190e6, ['180.000.000'], ['chưa lưu']], 'gõ lại số cũ trong lúc đang lưu số mới: còn là số chưa lưu');
     },
     async 'NPP không còn trên hệ thống: nói ra, không cộng vào tổng'() {
         const p = await open();
