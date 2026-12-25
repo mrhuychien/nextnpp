@@ -135,9 +135,10 @@ if (window.NPP_CONTEXT?.isManager) {
         btn.addEventListener('click', () => { location.hash = '#/quan-ly'; });
         actions.insertBefore(btn, actions.firstChild);
     }
-    // Quản lý không gắn NPP riêng → vào thẳng trang tổng quan.
+    // Quản lý không gắn NPP riêng → vào thẳng trang tổng quan. Dùng replaceState, KHÔNG gán
+    // location.hash: gán thì hashchange tới sau router.start() → trang tổng quan dựng 2 lần.
     if (!window.NPP_CONTEXT.customer && ['', '#', '#/'].includes(location.hash)) {
-        location.hash = '#/quan-ly';
+        history.replaceState(null, '', '#/quan-ly');
     }
 }
 
