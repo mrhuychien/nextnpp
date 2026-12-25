@@ -86,20 +86,17 @@ export async function loadInto(root, { get, draw, fail, keep = false }) {
     }
 }
 
-// Vẽ lại vùng mà ô đang gõ trong đó còn nguyên chữ + con trỏ (khớp ô mới theo id). Ô mới chỉ bấm vào,
-// chưa gõ gì thì theo số mới — trả số cũ vào đó là lần lưu sau ghi đè số vừa đổi trên máy chủ.
+// Vẽ lại vùng mà ô đang gõ trong đó còn nguyên chữ + con trỏ (khớp ô mới theo id).
 function keepTyping(root, draw) {
     const old = document.activeElement;
     const typing = old && old.id && old.matches('input, textarea') && root.contains(old);
-    const { value, defaultValue, selectionStart, selectionEnd } = old || {};
+    const { value, selectionStart, selectionEnd } = old || {};
     draw();
     const now = typing && document.getElementById(old.id);
     if (!now || now === old) return;
-    if (value !== defaultValue) now.value = value;
+    now.value = value;
     now.focus({ preventScroll: true });
-    // Ô số không cho đọc / đặt con trỏ. Chưa gõ gì thì bôi đen cả số: con trỏ mặc định đứng đầu ô, gõ 7
-    // vào ô đang là 2000 sẽ ra 72000. (Đang gõ dở thì con trỏ đã ở cuối nhờ dòng gán value trên.)
-    try { now.setSelectionRange(selectionStart, selectionEnd); } catch { if (value === defaultValue) now.select(); }
+    try { now.setSelectionRange(selectionStart, selectionEnd); } catch { /* ô ngày, ô số: không đặt được con trỏ */ }
 }
 
 /** Vùng chưa có nội dung: trống hoặc còn khung xương. */

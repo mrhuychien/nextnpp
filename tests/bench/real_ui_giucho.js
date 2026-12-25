@@ -5,48 +5,45 @@
 const { ok, mk, giu, den, hong, khuyenMai, yen, step, open, sang, text, toasts, hop, hash, api, kich, chay } = require('./ui_chung.js');
 const LOI = 'Máy chủ bận (thử)', NUT = '#npp-btn-refresh';
 
-// ── Mục tiêu: hai NPP thật trên máy chủ thật ──
+// ── Mục tiêu: hai NPP thật trên máy chủ thật (nhiều ca hơn, máy chủ giả: tests/target_ui.js) ──
 async function mucTieu(p) {
-  const AI = ['NPP Hải Dương', 'NPP Thái Bình'], [A, B] = AI, o = (c) => p.locator(`.npp-tg-input[data-c="${c}"]`), nut = (c) => p.click(`.npp-tg-save[data-c="${c}"]`);
+  const AI = ['NPP Hải Dương', 'NPP Thái Bình'], [A, B] = AI, dong = (c) => p.locator('#npp-tg-table tbody tr', { hasText: c }), o = (c) => dong(c).locator('.npp-tg-input'), nut = (c) => dong(c).locator('.npp-tg-save').click();
   const datMay = (...so) => api(p, 'npp.api.manager.set_targets_bulk', { data: AI.map((customer, i) => ({ customer, amount: so[i] })) });
   const may = async () => { const { rows } = await api(p, 'npp.api.manager.targets'); return AI.map((c) => rows.find((r) => r.customer === c).monthly_target).join(); };
-  const man = async () => (await Promise.all(AI.map((c) => o(c).inputValue()))).join();
+  const man = async () => (await Promise.all(AI.map((c) => o(c).inputValue({ timeout: 2000 }).catch(() => 'mất ô')))).join();
   const lamMoi = () => step(p, () => p.evaluate((s) => document.querySelector(s).click(), NUT));      // không dời con trỏ khỏi ô đang đứng
 
-  await open(p, '#/ql-ht'); await api(p, 'npp.api.accounts.create_customer', { customer_name: B, with_account: 0 }).catch(() => { /* đã có */ });
-  await datMay(1000, 2000); await open(p, '#/ql-target');
-  await o(A).fill('5000'); await o(B).fill('7000');
+  await open(p, '#/ql-ht');      // có rồi mà tạo nữa thì thành hai NPP trùng tên
+  if (!(await api(p, 'npp.api.manager.targets')).rows.some((r) => r.customer === B)) await api(p, 'npp.api.accounts.create_customer', { customer_name: B, with_account: 0 });
+  await datMay(10e6, 20e6); await open(p, '#/ql-target');
+  await o(A).fill('50.000.000'); await o(B).fill('70 tr');
   let goi = await step(p, () => nut(A)), ra = [goi, await man(), await may(), await toasts(p)].join(' · ');
-  ok(ra === 'manager.set_target, manager.targets · 5000,7000 · 5000,2000 · ✓ Đã lưu mục tiêu' && (await text(p, '#npp-tg-totals')).includes('7.000 ₫'),
+  ok(ra === 'manager.set_target · 50.000.000,70.000.000 · 50000000,20000000 · ✓ Đã lưu mục tiêu của NPP Hải Dương' && (await text(p, '#npp-tg-totals')).includes('70 tr'),
     'gõ số ở 2 NPP rồi Lưu một: máy chủ chỉ đổi NPP đó, tổng tính lại, số đang gõ ở NPP kia còn nguyên — ' + ra);
   await step(p, () => p.click('#npp-tg-saveall'));
   const gui = p.calls.find((c) => c.cmd === 'manager.set_targets_bulk')?.args.data;
-  ok(gui === JSON.stringify([{ customer: B, amount: 7000 }]) && await may() === '5000,7000', '"Lưu tất cả" sau đó chỉ gửi NPP chưa lưu — ' + gui);
+  ok(gui === JSON.stringify([{ customer: B, amount: 70e6 }]) && await may() === '50000000,70000000', '"Lưu tất cả" sau đó chỉ gửi NPP chưa lưu — ' + gui);
 
-  let g = giu(p, 'manager.set_target'); await o(A).fill('6000'); await nut(A); await den(p, g);
-  await o(A).fill('6500'); await o(B).click(); await p.keyboard.press('Control+A'); await p.keyboard.type('8');
-  g.giao(); await yen(p); await p.keyboard.type('9');
+  let g = giu(p, 'manager.set_target'); await o(A).fill('60 tr'); await nut(A); await den(p, g);
+  await o(A).fill('65 tr'); await o(B).click(); await p.keyboard.press('Control+A'); await p.keyboard.type('8');
+  g.giao(); await yen(p); await p.keyboard.type('9 tr');
   ra = [await man(), await may()].join(' · ');
-  ok(ra === '6500,89 · 6000,7000', 'gõ tiếp trong lúc đợi lưu (cả ô vừa bấm Lưu): không mất chữ nào, con trỏ vẫn ở ô đang gõ — ' + ra);
-
-  // Lưu được nhưng tải lại bảng thì hỏng
-  let thoi = hong(p, 'manager.targets', LOI); await toasts(p); await o(A).fill('7000'); await step(p, () => nut(A));
-  ra = [await man(), await toasts(p)].join(' · '); thoi();
-  ok(ra === `7000,89 · ✓ Đã lưu mục tiêu,✕ Chưa tải lại được bảng: ${LOI}` && await may() === '7000,7000', 'lưu xong mà tải lại hỏng: bảng và số đang gõ còn nguyên, không báo nhầm là lưu hỏng — ' + ra);
-  await datMay(9000, 7000); await lamMoi();
-  ok(await man() === '9000,89', 'rồi Làm mới: ô đã lưu theo số máy chủ (người khác vừa đổi), ô chưa lưu vẫn giữ — ' + await man());
-  thoi = hong(p, 'manager.set_target', LOI); await toasts(p); await o(A).fill('1'); goi = await step(p, () => nut(A)); thoi();
+  ok(ra === '65.000.000,89 tr · 60000000,70000000', 'gõ tiếp trong lúc đợi lưu (cả ô vừa bấm Lưu): không mất chữ nào, con trỏ vẫn ở ô đang gõ — ' + ra);
+  let thoi = hong(p, 'manager.set_target', LOI); await toasts(p); goi = await step(p, () => nut(A)); thoi();
   ra = [goi, await man(), await toasts(p)].join(' · ');
-  ok(ra === `manager.set_target · 1,89 · ✕ Lỗi lưu: ${LOI}`, 'lưu hỏng: số vừa gõ còn nguyên để bấm lại — ' + ra);
+  ok(ra === `manager.set_target · 65.000.000,89.000.000 · ✕ Lỗi lưu: ${LOI}`, 'lưu hỏng: số vừa gõ còn nguyên để bấm lại — ' + ra);
+
+  await step(p, () => nut(A)); await datMay(90e6, 70e6); await toasts(p); await lamMoi();
+  ra = [await man(), await toasts(p)].join(' · ');
+  ok(ra === '90.000.000,89.000.000 · ℹ Đã làm mới dữ liệu', 'rồi Làm mới: ô đã lưu theo số máy chủ (người khác vừa đổi), ô chưa lưu vẫn giữ — ' + ra);
+  thoi = hong(p, 'manager.targets', LOI); await lamMoi(); thoi(); ra = [await man(), await toasts(p)].join(' · ');
+  ok(ra === `90.000.000,89.000.000 · ✕ Chưa làm mới được dữ liệu: ${LOI}`, 'Làm mới hỏng: bảng và số đang gõ còn nguyên — ' + ra);
 
   // Ô mới bấm vào, chưa gõ gì
-  await datMay(1000, 2000); await open(p, '#/ql-target'); await o(B).click();
-  await datMay(1000, 3000); await lamMoi();
-  const theo = await man();
-  g = giu(p, 'manager.targets'); await o(A).fill('4000'); await nut(A); await den(p, g);
-  await o(B).click(); g.giao(); await yen(p); await p.keyboard.type('7');
-  ra = [theo, await man()].join(' · ');
-  ok(ra === '1000,3000 · 4000,7', 'ô mới bấm vào, chưa gõ gì mà bảng vẽ lại: theo số mới của máy chủ; gõ vào thì thay cả số, không chèn trước số cũ — ' + ra);
+  await datMay(10e6, 20e6); await open(p, '#/ql-target'); await o(B).click();
+  await datMay(10e6, 30e6); await lamMoi(); const theo = await man();
+  await p.keyboard.type('0'); await o(B).blur(); ra = [theo, await man()].join(' · ');
+  ok(ra === '10.000.000,30.000.000 · 10.000.000,300.000.000', 'ô mới bấm vào, chưa gõ gì mà Làm mới: theo số mới của máy chủ, con trỏ vẫn ở ô đó — ' + ra);
   await datMay(0, 0);
 }
 

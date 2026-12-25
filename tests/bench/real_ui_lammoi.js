@@ -107,14 +107,14 @@ async function quanLy(p) {
   g.giao(); await yen(p);
   ok(/12 tháng/i.test(ky) && await text(p, '#npp-ql-kpis') === ky && !(await toasts(p)).length && !(await tat(p)), 'đang làm mới mà đổi kỳ: số của kỳ cũ về sau thì bỏ, không báo xong, nút bật lại — ' + ky.split('\n')[0]);
 
-  sua(p, 'manager.targets', (d) => ({ ...d, rows: ['A', 'B', 'C'].map((c) => ({ ...d.rows[0], customer: 'NPP ' + c, customer_name: 'NPP ' + c, monthly_target: 1000 })) }));
-  const o = (c) => p.locator(`.npp-tg-input[data-c="NPP ${c}"]`);
-  await open(p, '#/ql-target'); await o('A').fill('111');
-  g = giu(p, 'manager.targets'); await p.click(NUT); await den(p, g);
+  sua(p, 'manager.targets', (d) => ({ ...d, rows: ['A', 'B', 'C'].map((c) => ({ ...d.rows[0], customer: 'NPP ' + c, customer_name: 'NPP ' + c, monthly_target: 5e6 })) }));
+  const o = (c) => p.locator('#npp-tg-table tbody tr', { hasText: 'NPP ' + c }).locator('.npp-tg-input');
+  await open(p, '#/ql-target'); await o('A').fill('111 tr');
   await o('B').click(); await p.keyboard.press('Control+A'); await p.keyboard.type('22');
-  g.giao(); await yen(p); await p.keyboard.type('2');
+  g = giu(p, 'manager.targets'); await p.evaluate((s) => document.querySelector(s).click(), NUT); await den(p, g);      // con trỏ không rời ô B
+  g.giao(); await yen(p); await p.keyboard.type('2 tr'); await p.keyboard.press('Tab');
   const mt = (await Promise.all(['A', 'B', 'C'].map((c) => o(c).inputValue()))).join();
-  ok(mt === '111,222,1000', 'Mục tiêu: ô đã gõ mà chưa lưu còn nguyên, ô đang gõ dở thì gõ tiếp được — ' + mt);
+  ok(mt === '111.000.000,222.000.000,5.000.000', 'Mục tiêu: ô đã gõ mà chưa lưu còn nguyên, ô đang gõ dở thì gõ tiếp được — ' + mt);
 
   await open(p, '#/ql-npp?c=NPP Hải Dương');
   sua(p, 'manager.npp_list', (rows) => rows.filter((r) => r.customer !== 'NPP Hải Dương')); await lamMoi(p);
