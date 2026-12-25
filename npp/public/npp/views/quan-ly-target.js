@@ -149,7 +149,7 @@ function drawTable() {
         const inp = inputOf(r);
         show(inp, _drafts.get(r.customer) ?? written(r.monthly_target));
         mark(r, remark(readMoney(inp.value)));
-        inp.addEventListener('input', () => { _drafts.set(r.customer, typed(inp)); mark(r, ''); });
+        inp.addEventListener('input', (e) => { _drafts.set(r.customer, typed(inp, e)); mark(r, ''); });
         inp.addEventListener('change', () => settle(r));
         r.tr.querySelector('.npp-tg-save').addEventListener('click', () => saveTarget(r));
         r.tr.querySelector('.npp-tg-use')?.addEventListener('click', () => { put(r, r.suggested); inp.focus(); });

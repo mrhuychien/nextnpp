@@ -313,6 +313,7 @@ Trên site đang chạy, sau `restart`:
 - [ ] Chép hai cột tên NPP và mục tiêu từ Excel (số có dấu chấm hàng nghìn) → dán → "Áp dụng vào bảng": ô hiện đúng
       số, cột % đạt ghi "chưa lưu", dòng nào không điền được thì kể ra kèm lý do → "Lưu tất cả" → tải lại trang vẫn đúng.
 - [ ] Chép ba cột (tên NPP, mục tiêu, doanh số) có một ô mục tiêu để trống → không ô nào được điền, lý do "có hai cột số".
+- [ ] Dán bảng chia theo nhóm hàng (một NPP nằm ở nhiều dòng) → NPP đó không được điền, lý do "nằm ở nhiều dòng".
 - [ ] Gõ `150.000.000`, `150 tr` hay `1,5 tỷ` vào một ô rồi rời ô → hiện lại đủ số. "Lưu" dòng đó → "chưa lưu" đổi
       thành % đạt, số đang gõ ở NPP khác còn nguyên; bấm "Lưu" lần nữa → "Không có thay đổi để lưu".
 - [ ] Gõ `150.00.000` → lý do hiện dưới ô; "Lưu" và "Lưu tất cả" đều không ghi.
