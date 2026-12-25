@@ -200,6 +200,8 @@ const TESTS = {
             'khác nhóm hàng hay khác số: không điền; lặp lại y như cũ: điền');
         same(await read(p, NPP, 'K1→5 tr', 'K1→0', 'K2→#N/A', 'K2→6 tr', 'K3→7 tr', 'K3→'), [[], [[1, MANY(1, 2)], [2, MANY(1, 2)], [3, MANY(3, 4)], [4, MANY(3, 4)], [5, MANY(5, 6)], [6, 'không có số tiền']]],
             'dòng kia là số 0, chưa đọc được hay trống: cũng không điền');
+        same(await read(p, NPP, 'K1→60 tr', 'K1→40 tr', 'K1→60 tr', 'K2→5 tr', 'NPP Thử B→5 tr', 'K2→9 tr'), [[], [[1, MANY(1, 2)], [2, MANY(1, 2)], [3, MANY(1, 2)], [4, MANY(4, 6)], [5, MANY(4, 6)], [6, MANY(4, 6)]]],
+            'ba dòng mà hai dòng cùng số: dòng nào cũng hỏi lại');
         same(await read(p, NPP, 'NPP Thử A→Hà Nội→150.000.000', 'NPP Thử B→Nghệ An→90.000.000', '→Tổng cộng→240.000.000'), [[['K1', 150e6], ['K2', 90e6]], [[3, NOBODY]]], 'dòng tổng ghi chữ ở cột giữa: không phải dòng thứ hai của NPP cuối');
     },
     async 'dán: số viết có dấu chấm, phẩy, đơn vị'() {
@@ -256,13 +258,15 @@ const TESTS = {
         const edit = async (from, keys) => {
             await type(p, A, from);
             await input(p, A).focus();
-            for (const k of keys) await (k.startsWith('+') ? p.keyboard.type(k.slice(1)) : p.keyboard.press(k));
+            for (const k of keys) await (k.startsWith('+') ? p.keyboard.type(k.slice(1)) : k.startsWith('=') ? p.keyboard.insertText(k.slice(1)) : p.keyboard.press(k));   // "=": dán
             await input(p, A).blur();
             return (await values(p, A))[0];
         };
         for (const [from, keys, want] of [['100000000', ['End', '+0'], '1.000.000.000'], ['50000000', ['End', 'Backspace'], '5.000.000'], ['100000000', ['Home', 'Delete', '+2'], '200.000.000'], ['100000000', ['Home', '+1'], '1.100.000.000'],
             ['100000000', ['Home', 'ArrowRight', 'Delete', '+5'], '150.000.000'], ['100000000', ['Home', 'Delete', '+2', 'End', 'Backspace'], '20.000.000'], ['1500000000', ['End', ...Array(10).fill('Backspace'), '+ tỷ'], '1.500.000.000'],
-            ['100000000', ['Control+a', '+150.000.00'], '150.000.00'], ['100000000', ['End', '+.5000'], '100.000.000.5000'], ['100000000', ['Home', 'Delete'], '00.000.000']]) {
+            ['100000000', ['Control+a', '+150.000.00'], '150.000.00'], ['100000000', ['End', '+.5000'], '100.000.000.5000'], ['100000000', ['Home', 'Delete'], '00.000.000'],
+            ['150000000', ['Control+a', '=150.5'], '150.5'], ['1500000000', ['Control+a', '=1.500.50'], '1.500.50'], ['150000000', ['Control+a', '=150.5 tr'], '150.500.000'], ['100000000', ['Control+a', '=120.000.000'], '120.000.000'],
+            ['5000000', ['End', 'Backspace'], '5.000.00']]) {
             const got = await edit(from, keys);
             if (got !== want) wrong.push([from, keys, got, want]);
         }
@@ -358,17 +362,23 @@ const TESTS = {
         await save(p, C);
         await quiet(p);
         same([await warn(), await top()], ['', home], 'nhập lại xong thì hết báo; bảng không nhích lên giữa chừng');
-        [[A, 1.5], [B, 98.5], [E, 2.35]].forEach((x) => stored(...x));
+        [[A, 1.5], [B, 98.5], [D, 1.125], [E, 2.35]].forEach((x) => stored(...x));
         await p.selectOption('#npp-tg-period', '3');
         await quiet(p);
-        same(await values(p, A, B, E), ['1,5', '98,5', '2,35'], 'số lẻ (bản trước đọc "1.500.000.000" thành 1,5): hiện cả phần lẻ, không làm tròn');
+        same(await values(p, A, B, D, E), ['1,5', '98,5', '1,1250', '2,35'], 'số lẻ (bản trước đọc "1.500.000.000" thành 1,5): hiện cả phần lẻ, không làm tròn');
+        const sent = writes().length;
+        await save(p, D);
+        await quiet(p);
+        same([writes().length, await values(p, D)], [sent, ['1,1250']], 'phần lẻ ba chữ số: chỉ bấm Lưu thì không thành 1.125đ');
         await input(p, A).press('End');
         await p.keyboard.type(' tỷ');
         await input(p, B).press('End');
         await p.keyboard.type(' tr');
-        await input(p, B).blur();
-        same(await values(p, A, B), ['1.500.000.000', '98.500.000'], 'thêm đơn vị theo câu nhắc: ra đúng số lúc đầu');
-        [A, B, E].forEach((c) => stored(c, 5e6));
+        await input(p, D).press('End');
+        await p.keyboard.type(' tỷ');
+        await input(p, D).blur();
+        same(await values(p, A, B, D), ['1.500.000.000', '98.500.000', '1.125.000.000'], 'thêm đơn vị theo câu nhắc: ra đúng số lúc đầu');
+        [A, B, D, E].forEach((c) => stored(c, 5e6));
         await p.selectOption('#npp-tg-period', '1');
         await quiet(p);
         ok(await top() < home, 'tải lại bảng: không còn chỗ trống của câu nhắc');
@@ -400,6 +410,9 @@ const TESTS = {
         const p = await open();
         await type(p, A, '150.00.000');
         await paste(p, `${B}\t70.000.000`);
+        await input(p, B).press('End');
+        await p.keyboard.type('7');
+        await p.keyboard.press('Backspace');   // thêm rồi xoá: trình duyệt không báo "ô đã đổi", bảng vẽ lại vẫn phải ra 70.000.000 chứ không phải 70000000
         const release = hold((name, { months }) => name === 'targets' && months === '3');
         await p.selectOption('#npp-tg-period', '3');
         await p.selectOption('#npp-tg-period', '6');
@@ -436,7 +449,7 @@ const TESTS = {
         const sums = await text(p, '#npp-tg-totals');
         free('set_target');
         await p.waitForTimeout(150);
-        same(await text(p, '#npp-tg-totals'), sums, 'đổi kỳ khi đang lưu: ghi xong mà bảng mới chưa về thì các ô tổng để yên');
+        same(await text(p, '#npp-tg-totals'), sums.replace('210 tr', '220 tr').replace('110%', '105%'), 'đổi kỳ khi đang lưu: ghi xong mà bảng mới chưa về thì các ô tổng tính luôn số vừa lưu');
         free();
         await quiet(p);
         same([await values(p, A), await toast(p)], [['170.000.000'], `Đã lưu mục tiêu của ${A}`], 'đổi kỳ khi đang lưu: bảng đọc lại sau khi ghi xong, không hiện mục tiêu cũ; vẫn báo đã lưu');
@@ -506,10 +519,25 @@ const TESTS = {
         done();
         await quiet(p);
         same([await toast(p), p.errs], [`Đã lưu mục tiêu của ${A}`, []], 'rời màn khi chỉ đang lưu: vẫn báo đã lưu');
+        await p.evaluate(() => { location.hash = '#/ql-target'; });
+        await p.waitForSelector('.npp-tg-input');
+        await p.selectOption('#npp-tg-period', '12');
+        await quiet(p);
+        await type(p, A, '170.000.000');
+        const free = hold(() => true);
+        await save(p, A);
+        for (const h of ['#/khong-co', '#/ql-target']) { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(200); }
+        free('set_target');
+        await p.waitForTimeout(150);
+        same(await text(p, '#npp-tg-totals'), '', 'vào lại màn khi đang lưu: lưu xong thì ô tổng vẫn chờ bảng mới, không hiện số của kỳ cũ');
+        free();
+        await quiet(p);
+        same([await values(p, A), (await text(p, '#npp-tg-totals')).split('\n')[1]], [['170.000.000'], '220 tr'], '… bảng mới về thì đúng số vừa lưu, của tháng này');
     },
     async 'gõ xong, lưu xong: các dòng khác không nhảy chỗ'() {
-        for (const width of [768, 820, 900, 1200]) {
+        for (const width of [390, 768, 800, 810, 834, 1200]) {
             const p = await open({ width, height: 1000 });
+            await p.addStyleTag({ content: 'body { letter-spacing: .02em; padding: 0 1.5rem; }' });   // khung trang web của Frappe: chữ giãn thêm thì cột % đạt cũng rộng ra
             rows.forEach((r) => { r.customer_name = 'Công ty thử nghiệm có tên rất dài ở tận cuối huyện xa nhất'; r.monthly_target = 0; r.revenue = 987654321; });
             await p.selectOption('#npp-tg-period', '12');
             await quiet(p);

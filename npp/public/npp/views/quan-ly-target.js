@@ -12,7 +12,6 @@ let _rows = [];                 // các dòng máy chủ trả về, r.tr = dòn
 let _revenue = 0;               // doanh số kỳ của cả bảng
 let _loads = 0;                 // số thứ tự lượt tải: câu trả lời của lượt cũ về muộn thì bỏ
 let _saving = null;             // lượt ghi đang chạy (Promise)
-let _sending = [];              // mã các NPP trong lượt ghi đó
 const _drafts = new Map();      // mã NPP → chữ trong ô nhập, chưa lưu; còn nguyên khi lưu NPP khác hay đổi kỳ
 
 function nav(active) {
@@ -81,14 +80,13 @@ async function load(months) {
     // Gõ vào bảng sắp bị thay thì số bị cụt, bấm "Lưu" thì bảng mới vẫn hiện mục tiêu cũ. pointerEvents: điện thoại cũ chưa có inert.
     const lockTable = (on) => { table.inert = on; table.style.pointerEvents = on ? 'none' : ''; dim(table, on); };
     const lockButtons = (on) => buttons.forEach((b) => { b.disabled = on; dim(b, on); });   // ba nút làm trên cả danh sách
-    _months = months;
-    // Nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa. NPP đang ghi dở thì chưa biết có trùng không: để nguyên.
-    _rows.forEach((r) => { if (!unsaved(r) && !_sending.includes(r.customer)) _drafts.delete(r.customer); });
-    _rows = [];
     lockTable(true);
     lockButtons(true);
     try {
         await _saving?.catch(() => {});   // đọc trước khi ghi xong thì bảng hiện lại mục tiêu cũ
+        _rows.forEach((r) => { if (!unsaved(r)) _drafts.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
+        _rows = [];
+        _months = months;
         const d = await api.call('npp.api.manager.targets', { months });
         if (!fresh()) return;
         lockTable(false);
@@ -124,7 +122,7 @@ function drawTable() {
     const root = byId('npp-tg-table');
     root.innerHTML = html`
         <table class="npp-table">
-            <thead><tr><th>NPP</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="npp-text-end">Doanh số kỳ</th><th class="npp-text-end" style="min-width:92px;">% đạt</th></tr></thead>
+            <thead><tr><th>NPP</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="npp-text-end">Doanh số kỳ</th><th class="npp-text-end" style="min-width:100px;">% đạt</th></tr></thead>
             <tbody>
                 ${_rows.map((r) => html`<tr>
                     <td data-label="NPP"><strong>${escapeHtml(r.customer_name)}</strong></td>
@@ -170,9 +168,10 @@ const unsaved = (r) => valueOf(r) !== (r.monthly_target || 0);
 const remark = ({ value, why }) => (value > 0 && value < 1e6
     ? `<span class="npp-text-muted">đang hiểu là ${formatNumber(value)} đồng; tính bằng nghìn hay triệu thì thêm "k", "tr"</span>` : escapeHtml(why));
 
-/** Cột % đạt: ô đang có số chưa lưu thì ghi "chưa lưu" thay cho % của mục tiêu cũ. */
+/** Cột % đạt: ô đang có số chưa lưu thì ghi "chưa lưu" thay cho % của mục tiêu cũ. Bọc nhãn thêm một lớp: trên điện thoại ô này là flex, để
+ *  nhãn đứng riêng thì dòng cao lên 4px, các NPP bên dưới nhích theo. */
 function drawPct(r) {
-    r.tr.querySelector('.npp-tg-pct').innerHTML = unsaved(r) ? '<span class="npp-badge npp-badge-warning" style="white-space:nowrap;">chưa lưu</span>' : attBadge(r.attainment_pct);
+    r.tr.querySelector('.npp-tg-pct').innerHTML = unsaved(r) ? '<span><span class="npp-badge npp-badge-warning" style="white-space:nowrap;">chưa lưu</span></span>' : attBadge(r.attainment_pct);
 }
 
 /** Ghi câu dưới ô và cột % đạt. */
@@ -244,7 +243,6 @@ async function save(list, send) {
     const names = new Map(_rows.map((r) => [r.customer, r.customer_name]));
     const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${names.get(l[0].customer) ?? l[0].customer}` : `${l.length} NPP`}`;
     _saving = send(list);
-    _sending = list.map((x) => x.customer);
     try {
         const gone = (await _saving)?.missing || [], done = list.filter((x) => !gone.includes(x.customer));
         const set = done.filter((x) => x.amount), off = done.filter((x) => !x.amount);
@@ -255,7 +253,6 @@ async function save(list, send) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
     } finally {
         _saving = null;
-        _sending = [];
     }
 }
 
@@ -270,7 +267,7 @@ function applySaved(done) {
         r.attainment_pct = r.target ? (r.revenue || 0) / r.target * 100 : null;
         drawPct(r);
     });
-    if (!_rows.length || !byId('npp-tg-totals')) return;   // bảng đang tải lại, hay đã rời màn
+    if (!_rows[0]?.tr.isConnected) return;   // đã rời màn, có vào lại thì cũng là bảng khác
     const tiny = byId('npp-tg-tiny'), high = tiny.getBoundingClientRect().height;
     drawTotals();
     if (high) tiny.style.cssText = `display:block;min-height:${high}px;`;   // câu nhắc ngắn đi thì giữ chỗ tới lần tải sau: bảng nhích lên thì cú bấm sang dòng kế bị trượt
