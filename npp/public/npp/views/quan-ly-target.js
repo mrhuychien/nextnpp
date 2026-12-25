@@ -101,7 +101,7 @@ async function load(months) {
     } catch (err) {
         if (!fresh()) return;
         lockTable(false);
-        ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).innerHTML = ''; });   // số của kỳ trước
+        ['npp-tg-totals', 'npp-tg-tiny'].forEach((id) => { byId(id).innerHTML = byId(id).style.cssText = ''; });   // số của kỳ trước
         table.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
     }
 }
@@ -192,11 +192,12 @@ function mark(r, said) {
 // rơi vào dòng khác: bỏ cú sau, số gõ tiếp vẫn vào ô đã bấm.
 let _press = null;
 let _first = null;    // cú nhấn đầu
-let _stray = false;   // cú đang nhấn là cú sau của bấm đúp, rơi vào chỗ khác cú đầu
+let _stray = false;   // cú đang nhấn là cú sau của bấm đúp, mà thứ bấm ở cú đầu đã bị đẩy đi
 function pressed(e) {
     // Hai cú gần như cùng một chỗ, liền nhau. detail: trình duyệt tự đếm số lần bấm; Safari trên iPhone, iPad không đếm lần chạm nên xét thêm lúc bấm.
     const again = _first && Math.hypot(e.clientX - _first.clientX, e.clientY - _first.clientY) < 25 && (e.detail > 1 || e.timeStamp - _first.timeStamp < 500);
-    _stray = !!again && _first.target.isConnected && e.target !== _first.target;
+    // Thứ đã bấm còn nằm đúng chỗ thì cú này nhắm vào thứ bên cạnh: chạm trượt vào mép ô rồi chạm lại nút "Lưu".
+    _stray = !!again && _first.target.isConnected && document.elementFromPoint(_first.clientX, _first.clientY) !== _first.target;
     if (_stray) {
         e.preventDefault();
         if (_first.target === document.activeElement) _first.target.select?.();   // bấm đúp vào ô là để bôi đen cả số

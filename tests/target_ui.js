@@ -508,11 +508,14 @@ const TESTS = {
     },
     async 'tải hỏng: nói ra; chọn lại kỳ thì dùng tiếp được'() {
         const p = await open(), url = '**/npp.api.manager.targets';
+        await type(p, C, '70 tr');
+        await save(p, C);
+        await quiet(p);
         await p.route(url, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"exception":"Máy chủ bận"}' }));
         await p.selectOption('#npp-tg-period', '3');
         await p.waitForTimeout(200);
         same([(await text(p, '#npp-tg-table')).includes('Máy chủ bận'), ...await locked(p)], [true, false, true], 'bảng nêu câu lỗi, chưa lưu được');
-        same([await text(p, '#npp-tg-totals'), await text(p, '#npp-tg-tiny')], ['', ''], 'không còn các ô tổng của kỳ trước');
+        same(await p.$$eval('#npp-tg-totals, #npp-tg-tiny', (l) => l.map((e) => [e.innerText, e.offsetHeight])), [['', 0], ['', 0]], 'không còn các ô tổng của kỳ trước, không chừa chỗ trống');
         await p.unroute(url);
         await p.selectOption('#npp-tg-period', '1');
         await quiet(p);
@@ -648,6 +651,13 @@ const TESTS = {
         await p.mouse.move(...f);
         await press(p, 2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
         same(await values(p, B, F), ['40.000.000', '6.000.000'], 'bấm "dùng" của hai dòng liền tay: điền cả hai');
+        const i = await input(p, B).boundingBox(), s = await row(p, B).locator('.npp-tg-save').boundingBox();
+        await p.mouse.click(i.x + i.width - 4, i.y + i.height / 2);
+        await p.waitForTimeout(120);
+        await p.mouse.move(s.x + 5, s.y + s.height / 2);
+        await press(p, 2);
+        await quiet(p);
+        same(writes(), [['set_target', { customer: B, amount: '40000000' }]], 'bấm trượt vào mép ô rồi bấm lại ngay nút "Lưu" kế bên: vẫn lưu');
         await p.waitForTimeout(600);
         await input(p, A).fill('750.000');
         const e = await input(p, E).boundingBox(), at = [e.x + 20, e.y + e.height / 2];
