@@ -457,6 +457,17 @@
     }
 }
 
+/* ─── Mục tiêu (quản lý) ─── */
+.npp-tg-why { color: var(--npp-danger); font-size: 0.8rem; overflow-wrap: anywhere; }
+.npp-tg-why:empty { display: none; }
+.npp-tg-cell { white-space: nowrap; }
+.npp-tg-cell .npp-tg-why { max-width: 200px; white-space: normal; }   /* rộng hơn thì cột này lấn chỗ, số ở các cột sau xuống dòng */
+@media (max-width: 767px) {
+    .npp-table td.npp-tg-cell { flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; }
+    .npp-table td.npp-tg-cell::before { flex-basis: 100%; }   /* nhãn một dòng, ô nhập và nút Lưu dòng dưới: chung dòng thì nút bị cắt */
+    .npp-tg-cell .npp-tg-why { flex-basis: 100%; max-width: none; text-align: right; }
+}
+
 /* ─── Dashboard view ─── */
 .npp-dashboard-grid {
     display: flex;

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Bộ giả Frappe TỐI THIỂU để chạy code API thật mà không cần bench (kiểm luồng quyền /
-đăng nhập link). Chỉ giả những gì auth.py + accounts.py dùng; SQL báo cáo KHÔNG giả
+đăng nhập link, ghi mục tiêu). Chỉ giả những gì auth.py + accounts.py + phần ghi của manager.py dùng; SQL báo cáo KHÔNG giả
 (những phần đó phải thử trên site thật — xem tests/smoke.md).
 
 Dùng: `import fakefrappe; fakefrappe.install(app_dir)` TRƯỚC khi import module của app.
 """
 
+import json
 import sys
 import types
 
@@ -142,6 +143,7 @@ def install(app_parent: str) -> State:
     f.clear_cache = lambda **_k: None
     f.log_error = lambda *a, **k: None
     f.get_traceback = lambda: ""
+    f.parse_json = lambda v: json.loads(v) if isinstance(v, str) else v
 
     def get_all(dt, filters=None, fields=None, pluck=None, limit=None, **_k):
         rows = [{**r, "name": n} for n, r in s.docs.get(dt, {}).items() if _match(r, n, filters)]
@@ -186,6 +188,17 @@ def install(app_parent: str) -> State:
     utils = types.ModuleType("frappe.utils")
     utils.cint = lambda v: int(v or 0) if str(v or 0).lstrip("-").isdigit() else 0
     utils.get_url = lambda path="": "https://erp.test" + path
+
+    def flt(v):
+        try:
+            return float(str(v or 0).replace(",", ""))
+        except ValueError:
+            return 0.0
+
+    utils.flt = flt
+    # manager.py import các hàm ngày này cho phần báo cáo (không thử ở đây)
+    for name in ("add_days", "add_months", "date_diff", "get_first_day", "get_last_day", "getdate"):
+        setattr(utils, name, None)
     f.utils = utils
 
     pw = types.ModuleType("frappe.utils.password")
