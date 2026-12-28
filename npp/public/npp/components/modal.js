@@ -6,10 +6,11 @@ let seq = 0;             // tăng mỗi lần mở / đóng hộp, đổi màn �
 // Đổi màn (bấm link, nút Lùi / Tiến của trình duyệt) thì hộp của màn cũ đóng theo, không che màn mới.
 window.addEventListener('hashchange', closeModal);
 
-/** Gọi ngay trước khi hỏi máy chủ số liệu của một hộp (sau showModal('Đang tải…') nếu có). Trả live() =
- *  từ lúc đó chưa đóng / mở hộp nào khác, chưa đổi màn. live() là false thì bỏ số liệu về muộn — không
- *  bật hộp của màn cũ lên màn đang xem. Riêng hộp báo KẾT QUẢ vừa lưu (đơn đã tạo, mật khẩu chỉ hiện 1
- *  lần) thì cứ mở, dù đã sang màn khác. */
+/** Gọi ngay trước khi hỏi máy chủ số liệu của một hộp (sau showModal('Đang tải…') nếu có), hoặc ngay trước
+ *  khi LƯU từ hộp đang mở. Trả live() = từ lúc đó chưa đóng / mở hộp nào khác, chưa đổi màn. live() là false
+ *  thì hộp đang mở (nếu có) không phải của mình: bỏ số liệu về muộn, không closeModal(), không mở lại hộp cũ,
+ *  và không gọi modalRun() nữa (hộp kia mà đang tải thì sẽ kẹt ở "Đang tải…"). Riêng hộp báo KẾT QUẢ vừa lưu
+ *  (đơn đã tạo, mật khẩu chỉ hiện 1 lần) thì cứ mở, dù đã sang màn khác. */
 export function modalRun() {
     const n = ++seq;
     return () => n === seq;

@@ -1390,14 +1390,14 @@ function openAssignModal(points, opts = {}) {
         const note = v('as-note');
         const btn = document.getElementById('as-go');
         btn.disabled = true; btn.textContent = '⏳ Đang chuyển…';
+        let live = modalRun();
         try {
             const r = await api.call('npp.api.promo.assign_points', { points, target, note: note || undefined }) || {};
-            closeModal();
+            if (live()) { closeModal(); live = modalRun(); }
             showToast(`Đã chuyển ${formatNumber(r.moved || 0)} điểm · ${formatNumber(r.participations || 0)} lượt tham gia`
                 + (r.skipped ? ` · ${formatNumber(r.skipped)} điểm không đổi` : ''), 'success');
             if (onDone) onDone();
             updateBulkBar();
-            const live = modalRun();
             await loadOverview();
             if (after && live()) after();     // đã sang màn khác / mở hộp khác thì thôi
         } catch (err) {
@@ -1437,12 +1437,14 @@ function openOffboard(name, back) {
         const note = v('ob-note');
         const btn = document.getElementById('ob-go');
         btn.disabled = true; btn.textContent = '⏳ Đang bàn giao…';
+        const live = modalRun();
         try {
             const r = await api.call('npp.api.promo.offboard_staff', { staff: name, target, note: note || undefined }) || {};
-            closeModal();
+            const mine = live();
+            if (mine) closeModal();
             showToast(`Đã cho nghỉ việc — đã chuyển ${formatNumber(r.points || 0)} điểm · ${formatNumber(r.participations || 0)} lượt tham gia`
                 + (r.disabled ? ' · đã khoá tài khoản' : ''), 'success', 5000);
-            const toNpp = target === TARGET_NPP;
+            const toNpp = mine && target === TARGET_NPP;     // đã đóng hộp / đi chỗ khác thì đứng yên
             if (toNpp) {   // về NPP → sang tab Điểm bán lọc "NPP giữ" để chia lại
                 // Lọc theo đúng đích server trả về (r.target: kind "npp" → "NPP giữ", kind "staff" → NV đó)
                 // kẻo danh sách không có các điểm vừa bàn giao
@@ -1617,9 +1619,10 @@ async function toggleStaff(s, btn) {
     if (s.resigned && !window.confirm(`Kích hoạt lại "${s.full_name || ''}"?\nHồ sơ về "Đang làm"; điểm bán đã bàn giao KHÔNG tự quay về — gán lại nếu cần.`)) return;
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu…'; }
+    const live = modalRun();
     try {
         await api.call('npp.api.promo.set_staff_active', { staff: s.name, active });
-        closeModal();
+        if (live()) closeModal();
         showToast(s.resigned ? 'Đã kích hoạt lại nhân viên' : (active ? 'Đã kích hoạt nhân viên' : 'Đã tạm dừng nhân viên'), 'success');
         loadOverview();
     } catch (err) {
@@ -1840,9 +1843,10 @@ async function deleteStaff(s) {
             + (s.points ? `\n${formatNumber(s.points)} điểm bán vẫn là "NPP giữ".` : '')
         : 'Tài khoản đăng nhập sẽ bị vô hiệu hoá.';
     if (!window.confirm(`Xoá nhân viên "${s.full_name || ''}"?\n${lockMsg}`)) return;
+    const live = modalRun();
     try {
         await api.call('npp.api.promo.delete_staff', { staff: s.name });
-        closeModal();
+        if (live()) closeModal();
         showToast('Đã xoá nhân viên', 'success');
         loadOverview();
     } catch (err) {
@@ -1926,9 +1930,11 @@ async function savePoint(name) {
     if (!point_name) return showToast('Nhập tên điểm bán', 'warning');
     const btn = document.getElementById('pe-save');
     if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu...'; }
+    const live = modalRun();
     try {
         await api.call('npp.api.promo.update_point', { point: name, point_name, address_line, phone, is_active });
-        closeModal(); showToast('Đã cập nhật điểm bán', 'success'); loadOverview();
+        if (live()) closeModal();
+        showToast('Đã cập nhật điểm bán', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Lưu'; }
@@ -1937,10 +1943,12 @@ async function savePoint(name) {
 
 async function deletePoint(name, label) {
     if (!window.confirm(`Xoá điểm bán "${label || ''}"?\nKhông xoá được nếu đã có lượt tham gia.`)) return;
+    const live = modalRun();
     try {
         await api.call('npp.api.promo.delete_point', { point: name });
         _selPts.delete(name);
-        closeModal(); showToast('Đã xoá điểm bán', 'success'); loadOverview();
+        if (live()) closeModal();
+        showToast('Đã xoá điểm bán', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
     }
@@ -1970,9 +1978,11 @@ async function saveEdit(name) {
     if (!phone) return showToast('Nhập số điện thoại', 'warning');
     const btn = document.getElementById('ev-save');
     if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu...'; }
+    const live = modalRun();
     try {
         await api.call('npp.api.promo.update_staff', { staff: name, full_name, phone, cccd });
-        closeModal(); showToast('Đã cập nhật nhân viên', 'success'); loadOverview();
+        if (live()) closeModal();
+        showToast('Đã cập nhật nhân viên', 'success'); loadOverview();
     } catch (err) {
         errToast(err);
         if (btn) { btn.disabled = false; btn.textContent = 'Lưu'; }

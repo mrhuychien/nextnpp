@@ -7,7 +7,7 @@
 
 import { escapeHtml, formatDateTime, formatNumber, todayISO } from '../lib/format.js';
 import * as api from '../lib/api.js';
-import { showModal, closeModal } from './modal.js';
+import { showModal, closeModal, modalRun } from './modal.js';
 import { showToast } from './toast.js';
 import './lightbox.js';   // side-effect: bấm img.npp-zoomable → xem to
 
@@ -224,7 +224,8 @@ export function payoutSectionHtml(data, opts = {}) {
 /**
  * Gắn nút Ghi / Sửa / Xoá của mục vừa vẽ (root chứa payoutSectionHtml).
  * ctx: { data, participation, pointName, endpoint, back, onDone(result, alive) }.
- * back = hàm mở LẠI modal đang đứng (form có "← Quay lại"); onDone gọi sau khi ghi/xoá thành công.
+ * back = hàm mở LẠI modal đang đứng (form có "← Quay lại"); onDone gọi sau khi ghi/xoá thành công,
+ * alive = false khi người dùng đã đóng hộp / mở hộp khác / sang màn khác trong lúc đợi.
  */
 export function bindPayoutSection(root, ctx = {}) {
     if (!root) return;
@@ -484,10 +485,11 @@ export async function deletePayout({ participation, round, pointName = '', endpo
     if (!window.confirm(`Xoá trả thưởng lần ${k}${pointName ? ` của "${pointName}"` : ''}?\nNgày trả, ảnh và ghi chú của lần này sẽ bị xoá.`)) return false;
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang xoá…'; }
+    const live = modalRun();
     try {
         const r = await api.call(endpoint.remove, { participation, payout_round: k });
         showToast(`Đã xoá trả thưởng lần ${k}`, 'success');
-        if (onDone) onDone(r, true);
+        if (onDone) onDone(r, live());
         return true;
     } catch (err) {
         errToast(err);

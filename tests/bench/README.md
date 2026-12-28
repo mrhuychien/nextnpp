@@ -20,7 +20,7 @@ node <nextnpp>/tests/bench/real_ui_tonkho.js           # trình duyệt: tồn k
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_motlan.js           # trình duyệt: mở trang mỗi API gọi đúng 1 lần; chuyển màn, lùi / tiến, F5
 <cusnext>/tests/bench/reset.sh <db_name>
-node <nextnpp>/tests/bench/real_ui_roiman.js           # trình duyệt: rời màn lúc còn đang tải / còn mở hộp thoại → màn mới còn nguyên (soát mọi màn)
+node <nextnpp>/tests/bench/real_ui_roiman.js           # trình duyệt: rời màn lúc còn đang tải / đang lưu / còn mở hộp thoại → màn mới, hộp mới còn nguyên (soát mọi màn)
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_lammoi.js           # trình duyệt: nút Làm mới hỏi lại đúng màn, giữ giỏ / ô đang gõ (soát mọi màn)
 <cusnext>/tests/bench/reset.sh <db_name>
