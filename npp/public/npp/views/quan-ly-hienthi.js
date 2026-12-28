@@ -2,7 +2,7 @@
 // hoặc cho TỪNG NPP. Danh sách sản phẩm = đúng danh sách của form đặt hàng (views/_config.js).
 // Bộ luật dùng chung với app cusnext (ẩn ở đây thì /cus cũng ẩn) — server: npp.api.hienthi.
 
-import { html } from '../lib/dom.js';
+import { html, loadInto, allParts } from '../lib/dom.js';
 import { formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -36,25 +36,26 @@ export async function render({ container, query }) {
         <div id="npp-ht-top"><div class="npp-skeleton" style="height:120px;"></div></div>
         <div id="npp-ht-body" class="npp-mt-3"></div>
     `;
+    const top = document.getElementById('npp-ht-top');
     let st;
-    try {
-        st = await api.call(M + 'status');
-    } catch (err) {
-        document.getElementById('npp-ht-top').innerHTML = emptyState({ icon: '⚠️', title: 'Không mở được cài đặt', message: err.message });
-        return;
-    }
+    const got = await loadInto(top, {
+        get: () => api.call(M + 'status'),
+        draw: (d) => { st = d; },
+        fail: (err) => { top.innerHTML = emptyState({ icon: '⚠️', title: 'Không mở được cài đặt', message: err.message }); },
+    });
+    if (!got) return got;
     if (!st.ready) {
-        document.getElementById('npp-ht-top').innerHTML = emptyState({
+        top.innerHTML = emptyState({
             icon: '🧩', title: 'Chưa dùng được trên site này',
             message: 'Chức năng ẩn / hiện dùng chung bộ luật với app cusnext. Cần cài cusnext trên site (bench install-app cusnext) rồi chạy bench migrate.' });
-        return;
+        return true;
     }
     channel = st.channel || 'NPP';
     // ?c=<NPP> → cài cho 1 NPP; mặc định (hoặc ?k=1) → cả kênh.
     target = query && query.c ? { party_type: CUSTOMER, party: query.c } : { party_type: GROUP, party: channel };
     const isAll = target.party_type === GROUP;
 
-    document.getElementById('npp-ht-top').innerHTML = html`
+    top.innerHTML = html`
         <div class="npp-card">
             <div class="npp-cn-flabel">Cài đặt cho</div>
             <div class="npp-btn-grid npp-mt-2">
@@ -69,16 +70,23 @@ export async function render({ container, query }) {
             location.hash = '#/ql-ht?c=' + encodeURIComponent(c.customer);
         });
     });
-    loadTargets();
-    await loadSettings();
+    return allParts([loadSettings(), loadTargets()]);
 }
 
-async function loadTargets() {
-    try {
-        const rows = await api.call(M + 'targets');
-        const root = document.getElementById('npp-ht-targets');
-        if (!root || !rows.length) { if (root) root.innerHTML = ''; return; }
-        root.innerHTML = html`
+/** Nút Làm mới. Lần mở trước chưa qua được bước kiểm cusnext (lỗi / chưa cài) → dựng lại từ đầu. */
+export function refresh({ container, query }) {
+    if (!document.getElementById('npp-ht-targets')) return render({ container, query });
+    return allParts([loadSettings(true), loadTargets(true)]);
+}
+
+function loadTargets(keep = false) {
+    const root = document.getElementById('npp-ht-targets');
+    return loadInto(root, {
+        keep,
+        get: () => api.call(M + 'targets'),
+        draw: (rows) => {
+            if (!rows.length) { root.innerHTML = ''; return; }
+            root.innerHTML = html`
             <div class="npp-cn-flabel">Đang có cài đặt riêng</div>
             <div class="npp-chip-row npp-mt-2">
                 ${rows.map((t) => html`<a class="npp-chip" href="#/ql-ht${t.party_type === GROUP ? '' : '?c=' + encodeURIComponent(t.party)}">
@@ -86,19 +94,19 @@ async function loadTargets() {
                     <span class="npp-text-muted">${t.hidden ? `ẩn ${formatNumber(t.hidden)}` : ''}${t.hidden && t.shown ? ' · ' : ''}${t.shown ? `mở ${formatNumber(t.shown)}` : ''}</span>
                 </a>`).join('')}
             </div>`;
-    } catch (e) { /* danh sách phụ — lỗi thì bỏ qua */ }
+        },
+        fail: () => { /* danh sách phụ — lỗi thì bỏ qua */ },
+    });
 }
 
-async function loadSettings() {
+function loadSettings(keep = false) {
     const root = document.getElementById('npp-ht-body');
-    if (!root) return;
-    try {
-        data = await api.call(M + 'get_settings', { ...target, codes: JSON.stringify(ALL_CODES) });
-    } catch (err) {
-        root.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được cài đặt', message: err.message });
-        return;
-    }
-    draw();
+    return loadInto(root, {
+        keep,
+        get: () => api.call(M + 'get_settings', { ...target, codes: JSON.stringify(ALL_CODES) }),
+        draw: (d) => { data = d; draw(); },
+        fail: (err) => { root.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được cài đặt', message: err.message }); },
+    });
 }
 
 function switchHtml(scopeType, scope, row) {
@@ -188,7 +196,7 @@ async function toggle(btn) {
 async function afterChange(message) {
     showToast(message, 'success', 1500);
     const y = window.scrollY;
-    await loadSettings();
+    if (await loadSettings() === null) return;     // đã sang màn khác → không cuộn màn đó
     window.scrollTo(0, y);
     loadTargets();
 }

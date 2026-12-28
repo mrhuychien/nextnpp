@@ -2,6 +2,7 @@
 
 const subscribers = new Map();   // key → Set<callback>
 const data        = new Map();   // key → { value, expiresAt }
+const asks        = new Map();   // key → lượt hỏi mới nhất — xem ensure()
 
 function notify(key) {
     const subs = subscribers.get(key);
@@ -29,9 +30,11 @@ export function set(key, value, ttlMs) {
 export function invalidate(key) {
     if (key) {
         data.delete(key);
+        asks.delete(key);
         notify(key);
     } else {
         data.clear();
+        asks.clear();
         subscribers.forEach((_subs, k) => notify(k));
     }
 }
@@ -46,8 +49,11 @@ export function subscribe(key, cb) {
 export async function ensure(key, loader, ttlMs) {
     const cached = get(key);
     if (cached !== undefined) return cached;
+    const ask = {};
+    asks.set(key, ask);
     const value = await loader();
-    set(key, value, ttlMs);
+    // Trong lúc đợi đã invalidate() hoặc có lượt hỏi mới hơn → số này cũ, đừng nhớ.
+    if (asks.get(key) === ask) set(key, value, ttlMs);
     return value;
 }
 

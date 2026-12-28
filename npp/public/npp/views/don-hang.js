@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { showToast } from '../components/toast.js';
@@ -15,13 +15,18 @@ const STATUS_LABELS = {
 };
 
 export async function render({ container, params, query }) {
-    if (params?.name) return renderDetail({ container, name: params.name, query });
+    if (params?.name) return renderDetail({ container, name: params.name });
     return renderList({ container, query });
+}
+
+/** Nút Làm mới: danh sách theo đúng bộ lọc đang chọn, hoặc đúng đơn đang xem. */
+export function refresh({ container, params, query }) {
+    if (params?.name) return renderDetail({ container, name: params.name, keep: true });
+    return loadList(query, true);
 }
 
 // ─── List view ─────────────────────────────────────────────────────────
 async function renderList({ container, query }) {
-    const filters = buildFilters(query);
     container.innerHTML = html`
         <div class="npp-dh-list-filters">
             <select id="npp-status">
@@ -53,9 +58,15 @@ async function renderList({ container, query }) {
         });
     });
 
-    try {
-        const ctx = window.NPP_CONTEXT || {};
-        const list = await api.list('Sales Invoice', {
+    return loadList(query);
+}
+
+function loadList(query, keep = false) {
+    const ctx = window.NPP_CONTEXT || {};
+    const root = document.getElementById('npp-orders');
+    return loadInto(root, {
+        keep,
+        get: () => api.list('Sales Invoice', {
             fields: [
                 'name', 'posting_date', 'grand_total', 'status', 'docstatus',
                 'customer', 'customer_name',
@@ -63,14 +74,13 @@ async function renderList({ container, query }) {
                 SI_FIELDS.shipping_type,
                 SI_FIELDS.chuyen_xe,
             ],
-            filters: [['customer', '=', ctx.customer], ...filters],
+            filters: [['customer', '=', ctx.customer], ...buildFilters(query)],
             order_by: 'posting_date desc, creation desc',
             limit: 50,
-        });
-        renderOrderList(list);
-    } catch (err) {
-        document.getElementById('npp-orders').innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+        }),
+        draw: renderOrderList,
+        fail: (err) => { root.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }
 
 function buildFilters(query) {
@@ -121,62 +131,66 @@ function renderOrderList(list) {
 }
 
 // ─── Detail view ───────────────────────────────────────────────────────
-async function renderDetail({ container, name, query }) {
-    container.innerHTML = '<div class="npp-skeleton" style="height:400px;"></div>';
-    try {
-        const inv = await api.get('Sales Invoice', name);
-        const s = STATUS_LABELS[inv.status] || { label: inv.status, color: 'muted' };
+async function renderDetail({ container, name, keep = false }) {
+    if (!keep) container.innerHTML = '<div class="npp-skeleton" style="height:400px;"></div>';
+    return loadInto(container, {
+        keep,
+        get: () => api.get('Sales Invoice', name),
+        draw: (inv) => drawDetail(container, inv),
+        fail: (err) => { container.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
+}
 
-        container.innerHTML = html`
-            <div class="npp-card">
-                <div class="npp-flex npp-justify-between npp-items-center">
-                    <h2 class="npp-text-lg npp-font-bold">${escapeHtml(inv.name)}</h2>
-                    <span class="npp-badge npp-badge-${s.color}">${s.label}</span>
-                </div>
-                <div class="npp-text-sm npp-text-muted npp-mt-2">${formatDate(inv.posting_date)}</div>
+function drawDetail(container, inv) {
+    const s = STATUS_LABELS[inv.status] || { label: inv.status, color: 'muted' };
 
-                <table class="npp-table npp-mt-4">
-                    <thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>Tiền</th></tr></thead>
-                    <tbody>
-                        ${inv.items.map((it) => html`<tr>
-                            <td data-label="SP">${escapeHtml(it.item_name || it.item_code)}</td>
-                            <td data-label="SL">${it.qty} ${it.uom || ''}</td>
-                            <td data-label="Đơn giá">${formatCurrency(it.rate)}</td>
-                            <td data-label="Tiền">${formatCurrency(it.amount)}</td>
-                        </tr>`).join('')}
-                    </tbody>
-                </table>
-
-                <div class="npp-card npp-mt-3 npp-flex npp-justify-between">
-                    <strong>Tổng tiền:</strong>
-                    <strong style="color:var(--npp-season-1);">${formatCurrency(inv.grand_total)}</strong>
-                </div>
-
-                ${renderShippingSection(inv)}
-                ${renderNoteSection(inv)}
-
-                ${inv.docstatus === 0 ? html`
-                <div class="npp-flex npp-gap-2 npp-mt-4">
-                    <button class="npp-btn-primary" id="npp-edit" type="button"><i class="fas fa-pen"></i> Sửa</button>
-                    <button class="npp-btn-primary" id="npp-back-list" type="button"><i class="fas fa-arrow-left"></i> Quay lại</button>
-                    <button class="npp-btn-danger" id="npp-delete" type="button"><i class="fas fa-trash"></i> Xóa</button>
-                </div>` : html`
-                <div class="npp-mt-4">
-                    <button class="npp-btn-primary" id="npp-back-list" type="button"><i class="fas fa-arrow-left"></i> Quay lại danh sách</button>
-                </div>`}
+    container.innerHTML = html`
+        <div class="npp-card">
+            <div class="npp-flex npp-justify-between npp-items-center">
+                <h2 class="npp-text-lg npp-font-bold">${escapeHtml(inv.name)}</h2>
+                <span class="npp-badge npp-badge-${s.color}">${s.label}</span>
             </div>
-        `;
+            <div class="npp-text-sm npp-text-muted npp-mt-2">${formatDate(inv.posting_date)}</div>
 
-        document.getElementById('npp-back-list').addEventListener('click', () => location.hash = '#/don-hang');
-        if (inv.docstatus === 0) {
-            document.getElementById('npp-delete').addEventListener('click', () => deleteOrder(inv.name));
-            // Sửa đơn nháp = quay lại màn đặt hàng (prefill số lượng) để cập nhật.
-            document.getElementById('npp-edit').addEventListener('click', () => {
-                location.hash = '#/dat-hang?edit=' + encodeURIComponent(inv.name);
-            });
-        }
-    } catch (err) {
-        container.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+            <table class="npp-table npp-mt-4">
+                <thead><tr><th>Sản phẩm</th><th>SL</th><th>Đơn giá</th><th>Tiền</th></tr></thead>
+                <tbody>
+                    ${inv.items.map((it) => html`<tr>
+                        <td data-label="SP">${escapeHtml(it.item_name || it.item_code)}</td>
+                        <td data-label="SL">${it.qty} ${it.uom || ''}</td>
+                        <td data-label="Đơn giá">${formatCurrency(it.rate)}</td>
+                        <td data-label="Tiền">${formatCurrency(it.amount)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>
+
+            <div class="npp-card npp-mt-3 npp-flex npp-justify-between">
+                <strong>Tổng tiền:</strong>
+                <strong style="color:var(--npp-season-1);">${formatCurrency(inv.grand_total)}</strong>
+            </div>
+
+            ${renderShippingSection(inv)}
+            ${renderNoteSection(inv)}
+
+            ${inv.docstatus === 0 ? html`
+            <div class="npp-flex npp-gap-2 npp-mt-4">
+                <button class="npp-btn-primary" id="npp-edit" type="button"><i class="fas fa-pen"></i> Sửa</button>
+                <button class="npp-btn-primary" id="npp-back-list" type="button"><i class="fas fa-arrow-left"></i> Quay lại</button>
+                <button class="npp-btn-danger" id="npp-delete" type="button"><i class="fas fa-trash"></i> Xóa</button>
+            </div>` : html`
+            <div class="npp-mt-4">
+                <button class="npp-btn-primary" id="npp-back-list" type="button"><i class="fas fa-arrow-left"></i> Quay lại danh sách</button>
+            </div>`}
+        </div>
+    `;
+
+    document.getElementById('npp-back-list').addEventListener('click', () => location.hash = '#/don-hang');
+    if (inv.docstatus === 0) {
+        document.getElementById('npp-delete').addEventListener('click', () => deleteOrder(inv.name));
+        // Sửa đơn nháp = quay lại màn đặt hàng (prefill số lượng) để cập nhật.
+        document.getElementById('npp-edit').addEventListener('click', () => {
+            location.hash = '#/dat-hang?edit=' + encodeURIComponent(inv.name);
+        });
     }
 }
 

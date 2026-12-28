@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -44,30 +44,38 @@ export async function render({ container }) {
             <div id="npp-tk-top-table" class="npp-mt-3"></div></div>
     `;
 
-    document.getElementById('npp-tk-period').addEventListener('change', (e) => {
-        loadData(parseInt(e.target.value, 10) || 12);
-    });
-    await loadData(12);
+    document.getElementById('npp-tk-period').addEventListener('change', () => loadData());
+    return loadData();
 }
 
-async function loadData(months) {
-    try {
-        const Chart = await loadChartLib();
-        const [kpi, monthData, groupData, topData] = await Promise.all([
-            api.call('npp.api.analytics.kpi', { months }),
-            api.salesByMonth(months),
-            api.salesByItemGroup(months),
-            api.topItems(months),
-        ]);
-        renderKpis(kpi);
-        charts.forEach((c) => c.destroy());
-        charts = [];
-        renderCharts(Chart, monthData, groupData, topData);
-        renderTopTable(topData);
-    } catch (err) {
-        const k = document.getElementById('npp-tk-kpis');
-        if (k) k.innerHTML = `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+/** Nút Làm mới: nạp lại đúng kỳ đang chọn. */
+export const refresh = () => loadData(true);
+
+function loadData(keep = false) {
+    const months = parseInt(document.getElementById('npp-tk-period').value, 10) || 12;
+    const kpis = document.getElementById('npp-tk-kpis');
+    return loadInto(kpis, {
+        keep,
+        get: async () => {
+            const Chart = await loadChartLib();
+            return [Chart, ...await Promise.all([
+                api.call('npp.api.analytics.kpi', { months }),
+                api.salesByMonth(months),
+                api.salesByItemGroup(months),
+                api.topItems(months),
+            ])];
+        },
+        draw: ([Chart, kpi, monthData, groupData, topData]) => {
+            renderKpis(kpi);
+            charts.forEach((c) => c.destroy());
+            charts = [];
+            renderCharts(Chart, monthData, groupData, topData);
+            renderTopTable(topData);
+        },
+        fail: (err) => {
+            kpis.innerHTML = `<div class="npp-empty" style="grid-column:1/-1;"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        },
+    });
 }
 
 function renderKpis(k) {

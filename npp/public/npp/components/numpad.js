@@ -6,6 +6,10 @@ import { escapeHtml } from '../lib/format.js';
 
 let _state = null;   // { buf, max, onDone, onChange, fresh }
 
+// Đổi màn thì bàn phím đóng theo (không che màn mới, không nuốt phím số ở đó). Số đã gõ không mất:
+// onChange ghi ngay lúc gõ.
+window.addEventListener('hashchange', () => closeNumpad(false));
+
 function el() { return document.getElementById('npp-numpad'); }
 
 function paint() {

@@ -31,8 +31,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 
   // ── quản lý: màn Ẩn/hiện ──
   const m = await mk({ width: 1200, height: 900 }, 'ql@example.com', 'Ql@123456xyz');
-  // Vào thẳng #/ql-ht (không bấm qua #/quan-ly lúc trang đó còn đang tải: quan-ly.js có sẵn lỗi
-  // ghi vào phần tử đã bị thay khi rời trang giữa chừng — không thuộc phạm vi bài thử này).
+  // Vào thẳng #/ql-ht. (Bấm sang từ #/quan-ly lúc trang đó còn đang tải: xem real_ui_roiman.js.)
   await m.goto(BASE + '/npp#/ql-ht'); await m.waitForSelector('.npp-switch', { timeout: 20000 });
   ok(await m.locator('.npp-ql-nav a.npp-active[href="#/ql-ht"]').count() === 1, 'thanh nav quản lý có mục Ẩn/hiện SP (đang sáng)');
   ok((await m.textContent('#npp-header-title')) === 'Ẩn / hiện sản phẩm' && (await m.textContent('#npp-ht-body')).includes('Cả kênh NPP'), 'mở màn Ẩn/hiện, mặc định cài cho cả kênh NPP');

@@ -522,6 +522,82 @@ const TESTS = {
         await type(p, A, '150 tr');
         same([await values(p, A), await locked(p)], [['150.000.000'], [false, false]], 'gõ, lưu được như thường');
     },
+    async 'nút "Làm mới": mục tiêu người khác vừa sửa hiện ra, số chưa lưu và con trỏ còn nguyên'() {
+        const p = await open(), months = () => calls.filter((c) => c.name === 'targets').map((c) => c.months).join(), at = () => p.evaluate(() => document.activeElement.id || document.activeElement.className || 'không ở ô nào');
+        /** Bấm nút mà con trỏ không rời ô, như Safari trên iPhone. */
+        const tap = () => p.$eval('#npp-btn-refresh', (b) => b.click());
+        await p.selectOption('#npp-tg-period', '3');
+        await quiet(p);
+        await type(p, B, '70 tr');
+        await type(p, C, '150.00.000');
+        stored(A, 130e6);
+        await p.click('#npp-btn-refresh');
+        await quiet(p);
+        same([months(), await toast(p), await values(p, A, B, C), await marks(p, A, B)], ['1,3,3', 'Đã làm mới dữ liệu', ['130.000.000', '70.000.000', '150.00.000'], ['62%', 'chưa lưu']], 'hỏi lại một lần, đúng kỳ đang chọn');
+        for (const what of ['đang làm mới thì khoá bảng; xong thì con trỏ về cuối ô đang gõ dở, gõ tiếp ra đúng số', '… điện thoại cũ chưa có inert cũng vậy']) {
+            await input(p, E).press('Control+a');
+            await p.keyboard.type('65000000');
+            const release = hold((name) => name === 'targets');
+            await tap();
+            await p.waitForTimeout(150);
+            const during = await locked(p);
+            await p.keyboard.type('9');   // bảng đang khoá: không vào ô nào
+            release();
+            await quiet(p);
+            await p.keyboard.type('0');
+            const typing = await values(p, E, B);
+            await p.keyboard.press('Tab');
+            same([during, await locked(p), typing, await values(p, E)], [[true, true], [false, false], ['65.000.0000', '70.000.000'], ['650.000.000']], what);
+            await p.evaluate(() => Object.defineProperty(HTMLElement.prototype, 'inert', { value: false, writable: true }));
+        }
+        for (const [go, want, what] of [[() => p.focus('#npp-tg-period'), 'npp-tg-period', 'đã sang chỗ khác trong lúc chờ: không kéo con trỏ về'],
+            [async () => { for (const h of ['#/khong-co', '#/ql-target']) { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(200); } }, 'không ở ô nào', '… cả khi đã rời màn rồi vào lại']]) {
+            await input(p, E).focus();
+            let n = 0;
+            const late = hold((name) => name === 'targets' && !n++);   // chỉ giữ lượt làm mới
+            await tap();
+            await p.waitForTimeout(100);
+            await go();
+            late();
+            await quiet(p);
+            same(await at(), want, what);
+        }
+    },
+    async '"Làm mới" hỏng: bảng đang hiện dùng tiếp được, không hiện bảng của kỳ khác'() {
+        const p = await open(), url = '**/npp.api.manager.targets', down = () => p.route(url, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"exception":"Máy chủ bận"}' }));
+        const again = async () => { await p.click('#npp-btn-refresh'); await p.waitForTimeout(150); }, table = async () => ((await text(p, '#npp-tg-table')).includes('Máy chủ bận') ? 'câu lỗi' : await p.locator('.npp-tg-input').count() ? await values(p, A, B) : 'bảng trống');
+        await type(p, B, '70 tr');
+        const sums = await text(p, '#npp-tg-totals');
+        await down();
+        await again();
+        same([await toast(p), await table(), await locked(p), await text(p, '#npp-tg-totals')], ['Chưa làm mới được dữ liệu: Máy chủ bận', ['100.000.000', '70.000.000'], [false, false], sums], 'báo hỏng kèm lý do; bảng, ô tổng, số chưa lưu còn nguyên');
+        await p.click('#npp-tg-saveall');
+        await quiet(p);
+        same([writes(), await marks(p, B)], [[['set_targets_bulk', { data: [{ customer: B, amount: 70e6 }] }]], ['43%']], '… và lưu được');
+        await type(p, A, '150 tr');
+        const release = hold((name) => name === 'set_target');
+        await save(p, A);
+        await p.selectOption('#npp-tg-period', '3');   // còn chờ ghi xong mới tải kỳ mới
+        await again();
+        release();
+        await quiet(p);
+        same([await table(), await locked(p)], ['câu lỗi', [false, true]], 'vừa đổi kỳ thì làm mới, máy chủ hỏng: không để bảng tháng này dưới ô chọn "3 tháng"');
+        await p.unroute(url);
+        await again();
+        await quiet(p);
+        same([calls.at(-1).months, await table(), await locked(p)], ['3', ['150.000.000', '70.000.000'], [false, false]], '… máy chủ chạy lại, bấm nữa là ra bảng của kỳ đang chọn');
+        await p.selectOption('#npp-tg-period', '1');
+        await quiet(p);
+        await type(p, A, '160 tr');
+        const done = hold((name) => name === 'set_target');
+        await save(p, A);
+        for (const h of ['#/khong-co', '#/ql-target']) { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(200); }
+        await down();
+        await again();
+        done();
+        await quiet(p);
+        same([await table(), await locked(p)], ['câu lỗi', [false, true]], 'vào lại màn khi đang lưu rồi làm mới, máy chủ hỏng: nêu câu lỗi, không để bảng trống');
+    },
     async 'rời màn khi đang tải, đang lưu: không lỗi'() {
         const p = await open();
         const release = hold(() => true);

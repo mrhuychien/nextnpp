@@ -1,4 +1,4 @@
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -18,11 +18,18 @@ export async function render({ container }) {
         ${nav('ds')}
         <div id="npp-ds-body"><div class="npp-skeleton" style="height:320px;"></div></div>
     `;
-    try {
-        const d = await api.call('npp.api.manager.sales_matrix');
-        document.getElementById('npp-ds-body').innerHTML = salesMatrixHtml(d, { showKpis: true });
-    } catch (err) {
-        document.getElementById('npp-ds-body').innerHTML =
-            `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-    }
+    return load();
+}
+
+/** Nút Làm mới. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
+    const body = document.getElementById('npp-ds-body');
+    return loadInto(body, {
+        keep,
+        get: () => api.call('npp.api.manager.sales_matrix'),
+        draw: (d) => { body.innerHTML = salesMatrixHtml(d, { showKpis: true }); },
+        fail: (err) => { body.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`; },
+    });
 }

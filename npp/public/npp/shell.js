@@ -3,6 +3,7 @@ import { showToast } from './components/toast.js';
 import { initSeason, openSeasonPicker } from './components/season-picker.js';
 import { highlightActiveRoute } from './components/bottom-nav.js';
 import * as store from './lib/store.js';
+import { isBlank } from './lib/dom.js';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.NPP_CONTEXT) {
@@ -14,10 +15,28 @@ initSeason();
 document.getElementById('npp-btn-season')?.addEventListener('click', openSeasonPicker);
 
 // ─── 3. Header refresh button ─────────────────────────────────────────
-document.getElementById('npp-btn-refresh')?.addEventListener('click', () => {
-    const evt = new CustomEvent('npp:refresh');
-    window.dispatchEvent(evt);
-    showToast('Đã làm mới dữ liệu', 'info');
+// Hỏi lại máy chủ cho màn đang đứng, không tải lại trang: giỏ hàng, bộ lọc, ô đang gõ còn nguyên.
+// Nút tắt tới khi số mới đã VẼ xong (không phải khi lượt gọi đầu về); hỏng thì giữ màn cũ và báo.
+const btnRefresh = document.getElementById('npp-btn-refresh');
+let refreshing = null;               // lượt làm mới đang chạy (sang màn khác thì bỏ — xem setBeforeNavigate)
+function setRefreshing(job) {
+    refreshing = job;
+    if (!btnRefresh) return;
+    btnRefresh.disabled = !!job;
+    btnRefresh.setAttribute('aria-busy', job ? 'true' : 'false');
+}
+btnRefresh?.addEventListener('click', async () => {
+    if (!current || refreshing) return;
+    const job = {};
+    setRefreshing(job);
+    store.invalidate();
+    let done = false, why = '';
+    try { done = await reloadCurrent(); } catch (err) { console.error(err); why = err.message; }
+    if (refreshing !== job) return;  // đã sang màn khác: màn đó tự nạp số mới, không báo gì
+    setRefreshing(null);
+    if (done === null) return;       // màn này vừa có lượt nạp mới hơn (đổi kỳ, đổi bộ lọc)
+    if (done !== false) showToast('Đã làm mới dữ liệu', 'info');
+    else showToast('Chưa làm mới được dữ liệu' + (why ? `: ${why}` : ''), 'error');
 });
 
 // ─── 4. Header back button ────────────────────────────────────────────
@@ -53,19 +72,45 @@ const VIEW_MODULES = {
     '/ql-ld'      : () => import(withV('./views/quan-ly-lamdon.js')),
 };
 
+let current = null;                  // lượt dựng màn đang đứng: { routeKey, ctx, viewEl, mod, failed }
+
+// Mỗi lượt dựng có phần tử #npp-view RIÊNG. Màn trước còn đợi số liệu thì giữ phần tử đã rời trang:
+// ghi muộn vào đó không đụng tới màn đang xem, và view hỏi container.isConnected là biết mình còn trên
+// màn hay không (kể cả khi dựng lại chính màn đó, vd ?c=A → ?c=B). Sang màn khác rồi thì lỗi của lượt
+// cũ cũng bỏ — không ghi "Lỗi tải trang" đè lên màn mới.
+// Trả true = đã dựng xong · false = màn báo lỗi · null = lượt bị bỏ.
 async function renderRoute(routeKey, ctx) {
-    const viewEl = document.getElementById('npp-view');
+    const old = document.getElementById('npp-view');
+    const viewEl = old.cloneNode(false);
     viewEl.innerHTML = '<div class="npp-skeleton" style="height:200px;"></div>';
+    old.replaceWith(viewEl);
+    const run = { routeKey, ctx, viewEl, mod: null, failed: false };
+    current = run;
     try {
         const mod = await VIEW_MODULES[routeKey]();
+        if (run !== current) return null;
         if (typeof mod.render !== 'function') throw new Error(`View ${routeKey} missing render()`);
-        await mod.render({ container: viewEl, ...ctx });
+        run.mod = mod;
+        const done = await mod.render({ container: viewEl, ...ctx });
+        return run !== current || done === null ? null : done !== false;
     } catch (err) {
+        if (run !== current) return null;
         console.error(err);
+        run.failed = true;
         viewEl.innerHTML = `<div class="npp-empty"><div class="npp-empty-icon">⚠️</div>
             <div class="npp-empty-title">Lỗi tải trang</div>
             <div class="npp-text-sm">${err.message}</div></div>`;
+        return false;
     }
+}
+
+// Nút Làm mới: khung màn đã dựng thì view tự nạp lại tại chỗ (refresh() của view giữ bộ lọc, ô đang gõ);
+// khung chưa có (đang mở dở, hoặc đang là màn "Lỗi tải trang") thì dựng lại từ đầu.
+function reloadCurrent() {
+    const { routeKey, viewEl, mod, failed } = current;
+    const ctx = { ...current.ctx, query: router.currentRoute().query };   // view có thể đã đổi ?query bằng replaceState
+    if (failed || !mod?.refresh || isBlank(viewEl)) return renderRoute(routeKey, ctx);
+    return mod.refresh({ container: viewEl, ...ctx });
 }
 
 // ─── 6. Routes ─────────────────────────────────────────────────────────
@@ -114,6 +159,7 @@ const TITLES = {
 };
 
 router.setBeforeNavigate(({ path }) => {
+    setRefreshing(null);
     const seg = '/' + (path.split('/')[1] || '');
     document.getElementById('npp-header-title').textContent = TITLES[seg] || 'NPP Portal';
     const isDetail = path !== '/' && path.split('/').length > 2;
@@ -135,9 +181,10 @@ if (window.NPP_CONTEXT?.isManager) {
         btn.addEventListener('click', () => { location.hash = '#/quan-ly'; });
         actions.insertBefore(btn, actions.firstChild);
     }
-    // Quản lý không gắn NPP riêng → vào thẳng trang tổng quan.
+    // Quản lý không gắn NPP riêng → vào thẳng trang tổng quan. Dùng replaceState, KHÔNG gán
+    // location.hash: gán thì hashchange tới sau router.start() → trang tổng quan dựng 2 lần.
     if (!window.NPP_CONTEXT.customer && ['', '#', '#/'].includes(location.hash)) {
-        location.hash = '#/quan-ly';
+        history.replaceState(null, '', '#/quan-ly');
     }
 }
 

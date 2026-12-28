@@ -66,6 +66,7 @@ function install() {
         const img = e.target && e.target.closest && e.target.closest('img.npp-zoomable');
         if (img) { e.preventDefault(); openLightbox(img.getAttribute('src'), img.getAttribute('alt') || ''); }
     });
+    window.addEventListener('hashchange', closeLightbox);      // đổi màn thì ảnh đang phóng to đóng theo
 }
 
 install();   // side-effect khi import

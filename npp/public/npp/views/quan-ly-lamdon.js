@@ -8,7 +8,7 @@
 // (role quản lý; không dùng frappe.client nên không phụ thuộc quyền DocType của người làm đơn).
 // (Bản npp của cusnext/public/cus/views/lam-don.js.)
 
-import { html } from '../lib/dom.js';
+import { html, loadInto, newRun } from '../lib/dom.js';
 import { formatNumber, escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { showToast } from '../components/toast.js';
@@ -31,7 +31,7 @@ let activeTab = null;
 let editing = null;      // tên đơn nháp đang sửa
 let editCustomer = null; // NPP của đơn đang sửa (để báo khi đổi NPP)
 let note = '';
-let containerEl = null;
+let containerEl = null;  // khung của lượt dựng gần nhất
 let stockWarehouses = [];  // các kho được cộng tồn (server trả) — ghi rõ trên form
 let stockMissing = [];     // tên kho khai báo mà ERP không có (server trả) — báo trên form
 
@@ -43,6 +43,11 @@ function navBar(active) {
         `<a href="${h}" class="${k === active ? 'npp-active' : ''}">${l}</a>`).join('')}</div>`;
 }
 
+// Tìm phần tử TRONG khung của màn này, không theo id toàn trang: đã sang màn khác thì các lượt về muộn chỉ ghi vào
+// khung cũ (form đặt hàng của NPP dùng cùng id npp-dh-*).
+const $in = (id) => containerEl.querySelector('#' + id);
+/** Thẻ của 1 mã trên lưới — tìm lại mỗi lần: lưới có thể vừa được vẽ lại (Làm mới) trong lúc đang bấm số. */
+const cardOf = (code) => containerEl.querySelector(`#npp-dh-grid .npp-product-card[data-code="${CSS.escape(code)}"]`);
 const cssUrl = (u) => encodeURI(String(u)).replace(/['"()\\]/g, (ch) => '%' + ch.charCodeAt(0).toString(16));
 const clearCart = () => { Object.keys(QTY).forEach((k) => delete QTY[k]); };
 const usable = (code) => !!ITEMS[code];
@@ -55,7 +60,7 @@ const packLabel = (it) => `${formatNumber(perCase(it))} hộp / thùng`;
 
 // ─── Tồn kho (stock_cases = tồn quy ra thùng; null = sản phẩm không quản lý tồn) ─────────────
 /** Số thùng NGUYÊN còn trong kho, hoặc null nếu không quản lý tồn. */
-const stockOf = (it) => (it.stock_cases == null ? null : Math.max(0, Math.floor(it.stock_cases + 1e-9)));
+const stockOf = (it) => (it?.stock_cases == null ? null : Math.max(0, Math.floor(it.stock_cases + 1e-9)));
 /** Số thùng đặt VƯỢT tồn của 1 mã (0 = đủ hàng / không quản lý tồn). */
 function shortOf(code) {
     const it = ITEMS[code];
@@ -103,7 +108,7 @@ function stockNote() {
 }
 /** Vẽ lại dòng tồn + viền cảnh báo của 1 thẻ sản phẩm sau khi đổi số lượng. */
 function paintStock(code) {
-    const card = document.querySelector(`#npp-dh-grid .npp-product-card[data-code="${CSS.escape(code)}"]`);
+    const card = cardOf(code);
     if (!card) return;
     const info = stockInfo(code);
     card.classList.toggle('npp-ld-card-short', info.cls === 'npp-ld-short');
@@ -123,22 +128,31 @@ export async function render({ container, query }) {
     // Sửa đơn nháp: #/ql-ld?edit=<đơn> → nạp NPP + giỏ + ghi chú của đơn (1 lần cho mỗi đơn).
     const editName = (query && query.edit) || null;
     if (editName) {
-        if (editing !== editName && !(await loadOrder(editName))) return;
+        if (editing !== editName && !(await loadOrder(editName, newRun(container)))) return null;
     } else if (editing) {             // rời chế độ sửa → không tạo nhầm đơn mới từ đơn cũ
         resetAll();
     }
-    await refresh();
+    return loadItems();
 }
 
-async function loadOrder(name) {
+/** Nút Làm mới: hỏi lại sản phẩm + tồn kho. Giỏ, NPP đang chọn, ghi chú, tab, ô tìm giữ nguyên. */
+export function refresh({ container, query }) {
+    if (!$in('npp-ld-pick')) return render({ container, query });   // form chưa dựng được (đang tải / lần trước hỏng)
+    return loadItems(true);
+}
+
+// live() = false: đã sang màn khác trong lúc đợi → không đụng tới giỏ, không kéo người dùng quay lại đây.
+async function loadOrder(name, live) {
     try {
         const doc = await api.call(O + 'staff_get_order', { name });
+        if (!live()) return false;
         clearCart();
         doc.items.forEach((l) => { QTY[l.item_code] = (QTY[l.item_code] || 0) + (parseInt(l.cases, 10) || 0); });
         picked = { customer: doc.customer, customer_name: doc.customer_name };
         editing = name; editCustomer = doc.customer; note = doc.note || ''; activeTab = null;
         return true;
     } catch (err) {
+        if (!live()) return false;
         resetAll();
         showToast('Không mở được đơn để sửa: ' + (err.message || ''), 'error', 6000);
         location.hash = '#/ql-ld';
@@ -147,26 +161,32 @@ async function loadOrder(name) {
 }
 
 /** Tải sản phẩm theo NPP đang chọn (chưa chọn = mọi mã), không lấy giá, rồi vẽ lại. Mã không hợp lệ rời giỏ. */
-async function refresh() {
-    try {
-        // Mã của đơn đang sửa nằm ngoài danh sách tab (mã cũ) vẫn phải tải để gửi không sót.
-        const codes = [...new Set([...ALL_CODES, ...Object.keys(QTY)])];
-        const args = { codes: JSON.stringify(codes) };
-        if (picked) args.customer = picked.customer;
-        const cat = await api.call(O + 'staff_items', args);
-        ITEMS = Object.fromEntries(cat.items.map((it) => [it.item_code, it]));
-        stockWarehouses = cat.stock_warehouses || [];
-        stockMissing = cat.stock_missing || [];
-    } catch (err) {
-        containerEl.innerHTML = navBar('ld') + emptyState({ icon: '⚠️', title: 'Không tải được sản phẩm', message: err.message });
-        return;
-    }
-    const dropped = Object.keys(QTY).filter((c) => QTY[c] && !usable(c));
-    dropped.forEach((c) => delete QTY[c]);
-    if (dropped.length) {
-        showToast(`${picked ? 'Không bán cho NPP này' : 'Sản phẩm không còn bán'}, đã bỏ khỏi đơn: ${dropped.join(', ')}`, 'warning', 7000);
-    }
-    draw();
+function loadItems(keep = false) {
+    const root = containerEl;
+    return loadInto(root, {
+        keep,
+        get: () => {
+            // Mã của đơn đang sửa nằm ngoài danh sách tab (mã cũ) vẫn phải tải để gửi không sót.
+            const codes = [...new Set([...ALL_CODES, ...Object.keys(QTY)])];
+            const args = { codes: JSON.stringify(codes) };
+            if (picked) args.customer = picked.customer;
+            return api.call(O + 'staff_items', args);
+        },
+        draw: (cat) => {
+            ITEMS = Object.fromEntries(cat.items.map((it) => [it.item_code, it]));
+            stockWarehouses = cat.stock_warehouses || [];
+            stockMissing = cat.stock_missing || [];
+            const dropped = Object.keys(QTY).filter((c) => QTY[c] && !usable(c));
+            dropped.forEach((c) => delete QTY[c]);
+            if (dropped.length) {
+                showToast(`${picked ? 'Không bán cho NPP này' : 'Sản phẩm không còn bán'}, đã bỏ khỏi đơn: ${dropped.join(', ')}`, 'warning', 7000);
+            }
+            draw(keep);
+        },
+        fail: (err) => {
+            root.innerHTML = navBar('ld') + emptyState({ icon: '⚠️', title: 'Không tải được sản phẩm', message: err.message });
+        },
+    });
 }
 
 function customerCard() {
@@ -189,7 +209,9 @@ function customerCard() {
     </div>`;
 }
 
-function draw() {
+/** Vẽ cả form. keepSearch = lượt Làm mới: chữ trong ô tìm còn nguyên. */
+function draw(keepSearch = false) {
+    const term = (keepSearch && $in('npp-dh-search')?.value) || '';
     const tabs = visibleTabs();
     // Chưa có tab đang chọn (mới vào / vừa nạp đơn để sửa) → mở tab ĐANG CÓ HÀNG trong giỏ trước.
     if (!tabs.includes(activeTab)) activeTab = tabs.find((k) => codesOf(k).some((c) => QTY[c])) || tabs[0] || null;
@@ -222,7 +244,7 @@ function draw() {
             : emptyState({ icon: '📭', title: 'Không có sản phẩm',
                 message: picked ? 'Mọi sản phẩm đang bị ẩn với NPP này (xem Ẩn/hiện SP).' : 'Chưa có sản phẩm nào đang bán.' })}
     `;
-    document.getElementById('npp-ld-pick').addEventListener('click', () => choose());
+    $in('npp-ld-pick').addEventListener('click', () => choose());
     if (!tabs.length) return;
 
     containerEl.querySelectorAll('.npp-dh-tab').forEach((btn) => btn.addEventListener('click', () => {
@@ -230,22 +252,24 @@ function draw() {
         containerEl.querySelectorAll('.npp-dh-tab').forEach((b) => b.classList.toggle('npp-active', b === btn));
         renderGrid();
     }));
-    document.getElementById('npp-dh-search').addEventListener('input', debounce((e) => filterCards(e.target.value), 250));
-    document.getElementById('npp-dh-cta').addEventListener('click', openReview);
+    const search = $in('npp-dh-search');
+    search.value = term;              // renderGrid() lọc lại theo chữ này
+    search.addEventListener('input', debounce((e) => { if (search.isConnected) filterCards(e.target.value); }, 250));
+    $in('npp-dh-cta').addEventListener('click', openReview);
 
-    document.getElementById('npp-dh-grid').addEventListener('click', (e) => {
+    $in('npp-dh-grid').addEventListener('click', (e) => {
         const card = e.target.closest('.npp-product-card');
         if (!card) return;
         const code = card.dataset.code;
-        const input = card.querySelector('.npp-qty-input');
         const btn = e.target.closest('.npp-qty-btn');
-        if (btn) return setQty(code, (QTY[code] || 0) + (btn.dataset.action === 'inc' ? 1 : -1), input);
-        if (e.target.closest('.npp-qty-input')) {
+        if (btn) return setQty(code, (QTY[code] || 0) + (btn.dataset.action === 'inc' ? 1 : -1));
+        const input = e.target.closest('.npp-qty-input');
+        if (input) {
             const it = ITEMS[code];
             input.blur();
             openNumpad({
                 title: cleanItemName(it.item_name || code), subtitle: packLabel(it), value: QTY[code] || 0,
-                onChange: (n) => setQty(code, n, input), onDone: (n) => setQty(code, n, input),
+                onChange: (n) => setQty(code, n), onDone: (n) => setQty(code, n),
             });
         }
     });
@@ -257,21 +281,22 @@ function choose(then) {
     pickCustomer({ title: 'Gán đơn cho NPP…' }, async (c) => {
         closeModal();
         picked = { customer: c.customer, customer_name: c.customer_name };
-        await refresh();
-        if (then) then();
+        const done = await loadItems();
+        if (done && then) then();     // tải hỏng, hoặc đã sang màn khác → không mở bảng xác nhận
     });
 }
 
-function setQty(code, v, input) {
+function setQty(code, v) {
     v = Math.min(MAX_QTY, Math.max(0, parseInt(v, 10) || 0));
     QTY[code] = v;
-    if (input) input.value = v;
+    const card = cardOf(code);
+    if (card) card.querySelector('.npp-qty-input').value = v;
     paintStock(code);
     updateSummary();
 }
 
 function renderGrid() {
-    const grid = document.getElementById('npp-dh-grid');
+    const grid = $in('npp-dh-grid');
     grid.innerHTML = codesOf(activeTab).map((code) => {
         const it = ITEMS[code];
         const st = stockInfo(code);
@@ -288,14 +313,14 @@ function renderGrid() {
                 </div>
             </div>`;
     }).join('');
-    const search = document.getElementById('npp-dh-search');
+    const search = $in('npp-dh-search');
     if (search && search.value) filterCards(search.value);
     updateSummary();
 }
 
 function filterCards(term) {
     term = term.toLowerCase().trim();
-    document.querySelectorAll('#npp-dh-grid .npp-product-card').forEach((card) => {
+    containerEl.querySelectorAll('#npp-dh-grid .npp-product-card').forEach((card) => {
         card.style.display = card.textContent.toLowerCase().includes(term) ? '' : 'none';
     });
 }
@@ -318,10 +343,10 @@ function calcTotals(rows = buildRows()) {
 const totalText = (t) => `${t.qty} thùng · ${t.volume.toFixed(2)} m³`;
 
 function updateSummary() {
-    const sum = document.getElementById('npp-dh-summary');
+    const sum = $in('npp-dh-summary');
     if (!sum) return;
     const short = shortRows();
-    const box = document.getElementById('npp-ld-shortlist');
+    const box = $in('npp-ld-shortlist');
     if (box) box.innerHTML = shortBlock(short);
     const t = calcTotals();
     if (t.qty <= 0) { sum.hidden = true; return; }
@@ -397,8 +422,6 @@ function openReview() {
         stEl.textContent = info.text || '—'; stEl.className = 'npp-ld-stock npp-review-stock ' + info.cls;
         document.getElementById('npp-ld-review-short').innerHTML = shortBlock();
         document.getElementById('npp-review-total').textContent = totalText(calcTotals());
-        const gridInput = document.querySelector(`#npp-dh-grid .npp-product-card[data-code="${CSS.escape(code)}"] .npp-qty-input`);
-        if (gridInput) gridInput.value = QTY[code];
     };
     table.addEventListener('click', (e) => {
         const tr = e.target.closest('tr[data-code]');
@@ -437,7 +460,7 @@ async function submit(rows, btn) {
         resetAll();
         showToast(isEdit ? `Đã cập nhật đơn ${saved.name}` : `Đã tạo đơn ${saved.name} cho ${saved.customer_name}`, 'success');
         draw();                           // form về trạng thái trống phía sau hộp thoại
-        if (isEdit && location.hash.includes('edit=')) history.replaceState(null, '', '#/ql-ld');
+        if (isEdit && containerEl.isConnected && location.hash.includes('edit=')) history.replaceState(null, '', '#/ql-ld');
         showSuccess(saved, who, rows, totals);
     } catch (err) {
         btn.disabled = false;

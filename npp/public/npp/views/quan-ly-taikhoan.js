@@ -2,7 +2,7 @@
 // link + QR, cấp lại link, khoá/mở, gán sang NPP khác. Quyền do server kiểm
 // (npp.api.accounts.* → role quản lý).
 
-import { html } from '../lib/dom.js';
+import { html, loadInto } from '../lib/dom.js';
 import { formatNumber, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -44,41 +44,47 @@ export async function render({ container, query }) {
         state.q = e.target.value.trim(); state.start = 0; load();
     }, 300));
     document.getElementById('npp-tk-new').addEventListener('click', () => {
-        pickCustomer({ title: 'Tạo tài khoản cho NPP…' }, (c) => openCreateAccount(c, load));
+        pickCustomer({ title: 'Tạo tài khoản cho NPP…' }, (c) => openCreateAccount(c, () => load()));
     });
-    document.getElementById('npp-tk-newcus').addEventListener('click', () => openCreateCustomer(load));
-    await load();
+    document.getElementById('npp-tk-newcus').addEventListener('click', () => openCreateCustomer(() => load()));
+    return load();
 }
 
-async function load() {
+/** Nút Làm mới: chữ đang tìm + trang đang xem giữ nguyên. */
+export const refresh = () => load(true);
+
+function load(keep = false) {
     const root = document.getElementById('npp-tk-list');
     const pager = document.getElementById('npp-tk-pager');
-    if (!root) return;      // đã rời trang
-    try {
-        const args = { start: state.start, limit: PAGE };
-        if (state.q) args.q = state.q;
-        if (state.customer) args.customer = state.customer;
-        const d = await api.call('npp.api.accounts.list_accounts', args);
-        document.getElementById('npp-tk-count').textContent = `${formatNumber(d.total)} tài khoản`;
-        if (!d.rows.length) {
-            root.innerHTML = emptyState({ icon: '🔑', title: 'Chưa có tài khoản nào',
-                message: 'Bấm "Tạo tài khoản cho NPP có sẵn" hoặc "Tạo NPP mới".' });
-            pager.innerHTML = '';
-            return;
-        }
-        root.innerHTML = accountListHtml(d.rows);
-        bindAccountList(root, d.rows, load);
-        const page = Math.floor(state.start / PAGE) + 1, pages = Math.ceil(d.total / PAGE);
-        pager.innerHTML = pages > 1 ? html`
+    return loadInto(root, {
+        keep,
+        get: () => {
+            const args = { start: state.start, limit: PAGE };
+            if (state.q) args.q = state.q;
+            if (state.customer) args.customer = state.customer;
+            return api.call('npp.api.accounts.list_accounts', args);
+        },
+        draw: (d) => {
+            document.getElementById('npp-tk-count').textContent = `${formatNumber(d.total)} tài khoản`;
+            if (!d.rows.length) {
+                root.innerHTML = emptyState({ icon: '🔑', title: 'Chưa có tài khoản nào',
+                    message: 'Bấm "Tạo tài khoản cho NPP có sẵn" hoặc "Tạo NPP mới".' });
+                pager.innerHTML = '';
+                return;
+            }
+            root.innerHTML = accountListHtml(d.rows);
+            bindAccountList(root, d.rows, () => load());
+            const page = Math.floor(state.start / PAGE) + 1, pages = Math.ceil(d.total / PAGE);
+            pager.innerHTML = pages > 1 ? html`
             <button class="npp-pager-btn" data-go="${state.start - PAGE}" ${state.start <= 0 ? 'disabled' : ''} type="button">‹ Trước</button>
             <span class="npp-pager-info">${page} / ${pages}</span>
             <button class="npp-pager-btn" data-go="${state.start + PAGE}" ${page >= pages ? 'disabled' : ''} type="button">Sau ›</button>` : '';
-        pager.querySelectorAll('button[data-go]').forEach((b) => b.addEventListener('click', () => {
-            state.start = Math.max(0, parseInt(b.dataset.go, 10) || 0);
-            load();
-            window.scrollTo(0, 0);
-        }));
-    } catch (err) {
-        root.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được tài khoản', message: err.message });
-    }
+            pager.querySelectorAll('button[data-go]').forEach((b) => b.addEventListener('click', () => {
+                state.start = Math.max(0, parseInt(b.dataset.go, 10) || 0);
+                load();
+                window.scrollTo(0, 0);
+            }));
+        },
+        fail: (err) => { root.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được tài khoản', message: err.message }); },
+    });
 }

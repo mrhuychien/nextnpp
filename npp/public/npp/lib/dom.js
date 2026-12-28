@@ -46,3 +46,71 @@ export function on(root, eventType, selector, handler) {
 /** Query helpers scoped to a root (defaults to document). */
 export function $(sel, root = document) { return root.querySelector(sel); }
 export function $$(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
+
+// ─── Nạp số liệu vào một vùng của màn ──────────────────────────────────
+// Số liệu về SAU khi người dùng đã sang màn khác / đổi kỳ / bấm Làm mới thì phải bỏ: vẽ vào là đè màn
+// đang xem hoặc hiện lại số cũ. Shell cho mỗi lượt dựng màn một #npp-view riêng, nên "vùng còn trên
+// trang" (isConnected) = "vẫn đang ở màn đó".
+const RUNS = new WeakMap();      // vùng → số thứ tự lượt nạp mới nhất
+
+/** Mở lượt nạp mới cho vùng `root` (lượt trước của vùng đó thành cũ). Trả live(): lượt này còn được
+ *  ghi lên màn không — hỏi lại sau MỖI await. */
+export function newRun(root) {
+    const n = (RUNS.get(root) || 0) + 1;
+    RUNS.set(root, n);
+    return () => root.isConnected && RUNS.get(root) === n;
+}
+
+/**
+ * Nạp số liệu rồi vẽ vào `root` (phần tử nằm sẵn trong khung, không bị vẽ thay).
+ *   get()      → Promise số liệu
+ *   draw(d)    vẽ
+ *   fail(err)  vẽ ô báo lỗi
+ *   keep       lượt "Làm mới": hỏng thì GIỮ những gì đang hiện, ném lỗi cho nút Làm mới báo
+ * Trả true = đã vẽ · false = hỏng, đã hiện ô lỗi · null = lượt bị bỏ (đã rời màn / có lượt mới hơn).
+ */
+export async function loadInto(root, { get, draw, fail, keep = false }) {
+    if (!root) return null;                         // gọi lại từ hộp thoại sau khi đã rời màn
+    const live = newRun(root);
+    try {
+        const d = await get();
+        if (!live()) return null;
+        if (keep) keepTyping(root, () => draw(d));
+        else draw(d);
+        return true;
+    } catch (err) {
+        if (!live()) return null;
+        if (!keep || isBlank(root)) fail(err);      // chưa có gì để giữ (còn khung xương) → hiện ô lỗi
+        if (keep) throw err;
+        return false;
+    }
+}
+
+// Vẽ lại vùng mà ô đang gõ trong đó còn nguyên chữ + con trỏ (khớp ô mới theo id).
+function keepTyping(root, draw) {
+    const old = document.activeElement;
+    const typing = old && old.id && old.matches('input, textarea') && root.contains(old);
+    const { value, selectionStart, selectionEnd } = old || {};
+    draw();
+    const now = typing && document.getElementById(old.id);
+    if (!now || now === old) return;
+    now.value = value;
+    now.focus({ preventScroll: true });
+    try { now.setSelectionRange(selectionStart, selectionEnd); } catch { /* ô ngày, ô số: không đặt được con trỏ */ }
+}
+
+/** Vùng chưa có nội dung: trống hoặc còn khung xương. */
+export function isBlank(root) {
+    const el = root.firstElementChild;
+    return !el || el.classList.contains('npp-skeleton');
+}
+
+/** Màn có nhiều phần nạp riêng: đợi MỌI phần xong (nút Làm mới chỉ bật lại khi đã vẽ hết) rồi mới ném
+ *  lỗi đầu tiên nếu có. Trả như loadInto: false = có phần hỏng · null = phần chính (đứng đầu) bị bỏ. */
+export async function allParts(jobs) {
+    const done = await Promise.allSettled(jobs);
+    const bad = done.find((x) => x.status === 'rejected');
+    if (bad) throw bad.reason;
+    if (done[0].value === null) return null;
+    return !done.some((x) => x.value === false);
+}
