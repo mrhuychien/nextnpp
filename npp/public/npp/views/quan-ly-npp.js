@@ -2,22 +2,11 @@ import { html, loadInto, newRun } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { loadChartLib } from '../components/chart.js';
 
-let chartLib = null, charts = [], _months = 12;
+let charts = [], _months = 12;
 let _list = null;        // danh sách NPP cho ô chọn — nhớ suốt phiên, nút Làm mới hỏi lại
 let _cur = '';           // NPP đang xem ('' = chưa chọn)
-
-async function loadChartLib() {
-    if (chartLib) return chartLib;
-    return new Promise((resolve, reject) => {
-        if (window.Chart) { chartLib = window.Chart; return resolve(chartLib); }
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
-        s.onload = () => { chartLib = window.Chart; resolve(chartLib); };
-        s.onerror = () => reject(new Error('Không tải được Chart.js'));
-        document.head.appendChild(s);
-    });
-}
 
 function nav(active) {
     const items = [['#/quan-ly', 'ov', '📊 Tổng quan'], ['#/ql-sp', 'sp', '📦 Sản phẩm'],

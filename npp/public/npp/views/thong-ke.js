@@ -2,21 +2,9 @@ import { html, loadInto } from '../lib/dom.js';
 import { formatCurrency, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { loadChartLib } from '../components/chart.js';
 
-let chartLib = null;     // lazy-loaded Chart.js
 let charts = [];         // chart instances — destroy trước khi vẽ lại
-
-async function loadChartLib() {
-    if (chartLib) return chartLib;
-    return new Promise((resolve, reject) => {
-        if (window.Chart) { chartLib = window.Chart; return resolve(chartLib); }
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
-        s.onload  = () => { chartLib = window.Chart; resolve(chartLib); };
-        s.onerror = () => reject(new Error('Không tải được Chart.js'));
-        document.head.appendChild(s);
-    });
-}
 
 export async function render({ container }) {
     container.innerHTML = html`

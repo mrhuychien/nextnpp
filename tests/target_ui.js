@@ -32,9 +32,9 @@ const API = {
     },
 };
 const stored = (customer, amount) => { rows.find((r) => r.customer === customer).monthly_target = amount; };   // người khác sửa ở máy khác, hay ở /kd
-const VALUES = { npp_v: 'thu', 'npp_v | tojson': '"thu"', 'frappe.utils.now()': 'thu', '(is_manager or 0)|tojson': '1' };   // biến jinja của trang
+const VALUES = { base: '/assets/npp/npp', '(is_manager or 0)|tojson': '1' };   // biến jinja của trang
 const shell = () => `<!doctype html><meta charset="utf-8"><script>${FRAPPE}</script>` + fs.readFileSync(path.join(APP, 'www', 'npp.html'), 'utf8')
-    .replace(/\{% block title %\}.*?\{% endblock %\}|\{%.*?%\}/g, '').replace(/\{\{\s*(.*?)\s*\}\}/g, (_, k) => VALUES[k] ?? (/tojson/.test(k) ? '""' : ''));
+    .replace(/\{#[\s\S]*?#\}|\{% block title %\}.*?\{% endblock %\}|\{%.*?%\}/g, '').replace(/\{\{\s*(.*?)\s*\}\}/g, (_, k) => VALUES[k] ?? (/tojson/.test(k) ? '""' : ''));
 /** Như frappe.call của trang web (frappe/website/js/website.js): thêm cmd và đổi mọi giá trị không phải chữ thành JSON NGAY TRONG args của
  *  người gọi; lỗi 417 về error(thân), mọi lỗi về fail của jqXHR. */
 const FRAPPE = `window.frappe = { call({ method, args = {}, callback, error }) {
@@ -769,11 +769,6 @@ const TESTS = {
             same([await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), out], [0, []], `${width}px`);
             await p.close();
         }
-    },
-    async 'trang npp.html kê đủ module dùng chung trong importmap'() {
-        const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(shell())[1]).imports;
-        const files = ['lib', 'components'].flatMap((d) => fs.readdirSync(path.join(APP, 'public/npp', d)).filter((f) => f.endsWith('.js')).map((f) => `/assets/npp/npp/${d}/${f}`));
-        same(files.filter((f) => !map[f]), [], 'thiếu tên nào là trình duyệt giữ bản cũ của file đó tới một năm');
     },
 };
 

@@ -10,6 +10,29 @@ if (!window.NPP_CONTEXT) {
     console.error('[NPP] window.NPP_CONTEXT missing — check www/npp.html');
 }
 
+// ─── 1b. Safari cũ: hai việc trình duyệt chưa làm được thì làm thay ở đây, các màn cứ viết như thường ───
+// Dưới iOS 14.5 chưa có scroll-margin-top (dưới 14 còn coi block: 'center' là 'start'): cuộn tới khối nào thì đầu khối
+// đó nằm khuất sau thanh tiêu đề.
+if (!('scrollMarginTop' in document.documentElement.style)) {
+    const goc = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...a) {
+        goc.apply(this, a);
+        const dau = this.getBoundingClientRect().top, thanh = document.getElementById('npp-header').getBoundingClientRect().bottom;
+        if (dau > -2 && dau < thanh) window.scrollBy(0, dau - thanh - 8);   // 8: như scroll-margin-top trong shell.css
+    };
+}
+// Dưới iOS 15.5 chưa hiểu preventScroll: trả con trỏ về ô nào là trang bị kéo theo về ô đó.
+let hieuPreventScroll = false;
+document.createElement('i').focus({ get preventScroll() { hieuPreventScroll = true; return true; } });
+if (!hieuPreventScroll) {
+    const goc = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (o) {
+        const { scrollX: x, scrollY: y } = window;
+        goc.call(this, o);
+        if (o?.preventScroll) window.scrollTo(x, y);
+    };
+}
+
 // ─── 2. Season ─────────────────────────────────────────────────────────
 initSeason();
 document.getElementById('npp-btn-season')?.addEventListener('click', openSeasonPicker);
@@ -45,31 +68,28 @@ document.getElementById('npp-btn-back')?.addEventListener('click', () => {
 });
 
 // ─── 5. Lazy-load views (code-split per route) ─────────────────────────
-// Cache-bust mỗi lần tải trang: Frappe serve /assets với cache 'immutable' 1
-// năm, nên view module lazy-load PHẢI mang query ?v=... nếu không trình duyệt
-// vẫn chạy code cũ sau khi deploy. assetVersion render mới ở mỗi full page load.
-const ASSET_V = encodeURIComponent(window.NPP_CONTEXT?.assetVersion || '');
-const withV = (path) => (ASSET_V ? `${path}?v=${ASSET_V}` : path);
+// Phiên bản nằm trong ĐƯỜNG DẪN (/npp-assets/<phiên bản>/shell.js — npp/asset_renderer.py) nên mọi import, tĩnh hay
+// động, viết TƯƠNG ĐỐI là tự mang theo phiên bản. Đừng gắn thêm ?v=: một module sẽ chạy thành hai bản.
 const VIEW_MODULES = {
-    '/'           : () => import(withV('./views/dashboard.js')),
-    '/dat-hang'   : () => import(withV('./views/dat-hang.js')),
-    '/don-hang'   : () => import(withV('./views/don-hang.js')),
-    '/cong-no'    : () => import(withV('./views/cong-no.js')),
-    '/khuyen-mai' : () => import(withV('./views/khuyen-mai.js')),
-    '/thong-ke'   : () => import(withV('./views/thong-ke.js')),
-    '/quan-ly'    : () => import(withV('./views/quan-ly.js')),
-    '/ql-sp'      : () => import(withV('./views/quan-ly-sanpham.js')),
-    '/ql-npp'     : () => import(withV('./views/quan-ly-npp.js')),
-    '/ql-target'  : () => import(withV('./views/quan-ly-target.js')),
-    '/ql-alert'   : () => import(withV('./views/quan-ly-alert.js')),
-    '/ql-debt'    : () => import(withV('./views/quan-ly-debt.js')),
-    '/ql-tet'     : () => import(withV('./views/quan-ly-tet.js')),
-    '/ql-ds'      : () => import(withV('./views/quan-ly-doanhso.js')),
-    '/ql-km'      : () => import(withV('./views/quan-ly-khuyenmai.js')),
-    '/ql-bot'     : () => import(withV('./views/quan-ly-bot.js')),
-    '/ql-tk'      : () => import(withV('./views/quan-ly-taikhoan.js')),
-    '/ql-ht'      : () => import(withV('./views/quan-ly-hienthi.js')),
-    '/ql-ld'      : () => import(withV('./views/quan-ly-lamdon.js')),
+    '/'           : () => import('./views/dashboard.js'),
+    '/dat-hang'   : () => import('./views/dat-hang.js'),
+    '/don-hang'   : () => import('./views/don-hang.js'),
+    '/cong-no'    : () => import('./views/cong-no.js'),
+    '/khuyen-mai' : () => import('./views/khuyen-mai.js'),
+    '/thong-ke'   : () => import('./views/thong-ke.js'),
+    '/quan-ly'    : () => import('./views/quan-ly.js'),
+    '/ql-sp'      : () => import('./views/quan-ly-sanpham.js'),
+    '/ql-npp'     : () => import('./views/quan-ly-npp.js'),
+    '/ql-target'  : () => import('./views/quan-ly-target.js'),
+    '/ql-alert'   : () => import('./views/quan-ly-alert.js'),
+    '/ql-debt'    : () => import('./views/quan-ly-debt.js'),
+    '/ql-tet'     : () => import('./views/quan-ly-tet.js'),
+    '/ql-ds'      : () => import('./views/quan-ly-doanhso.js'),
+    '/ql-km'      : () => import('./views/quan-ly-khuyenmai.js'),
+    '/ql-bot'     : () => import('./views/quan-ly-bot.js'),
+    '/ql-tk'      : () => import('./views/quan-ly-taikhoan.js'),
+    '/ql-ht'      : () => import('./views/quan-ly-hienthi.js'),
+    '/ql-ld'      : () => import('./views/quan-ly-lamdon.js'),
 };
 
 let current = null;                  // lượt dựng màn đang đứng: { routeKey, ctx, viewEl, mod, failed }

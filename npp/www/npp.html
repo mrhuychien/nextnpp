@@ -1,9 +1,13 @@
 {% extends "templates/web.html" %}
 
+{# asset_base = /npp-assets/<phiên bản> (npp/asset_renderer.py). Phiên bản nằm trong đường dẫn nên mọi import tương đối
+   trong JS tự mang theo, không cần ?v= hay import map (iPhone dưới iOS 16.4 không có). Vế sau chỉ dùng lúc vừa kéo mã
+   mới mà chưa khởi động lại: npp.py đang chạy là bản cũ, chưa đưa asset_base. #}
+{%- set base = asset_base or "/assets/npp/npp" -%}
+
 {% block title %}NPP Portal{% endblock %}
 
 {% block head_include %}
-{% set npp_v = (frappe.utils.now() | replace(" ", "T") | replace(":", "-")) %}
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0f172a">
 
@@ -12,43 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-<link rel="stylesheet" href="/assets/npp/npp/shell.css?v={{ npp_v }}">
-
-<!-- Import map: version-bust MỌI shared module (lib/, components/, views/_config).
-     ES static `import` KHÔNG kế thừa query ?v= của module cha → nếu không remap ở
-     đây, trình duyệt chạy bản cache cũ (Frappe cache /assets 'immutable' 1 năm) và
-     gây lỗi kiểu "does not provide an export named ...". PHẢI đặt trước mọi
-     <script type="module">. View modules tự cache-bust qua assetVersion trong shell.js. -->
-<script type="importmap">
-{
-  "imports": {
-    "/assets/npp/npp/lib/api.js": "/assets/npp/npp/lib/api.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/dom.js": "/assets/npp/npp/lib/dom.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/format.js": "/assets/npp/npp/lib/format.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/money.js": "/assets/npp/npp/lib/money.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/money-field.js": "/assets/npp/npp/lib/money-field.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/router.js": "/assets/npp/npp/lib/router.js?v={{ npp_v }}",
-    "/assets/npp/npp/lib/store.js": "/assets/npp/npp/lib/store.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/account-ui.js": "/assets/npp/npp/components/account-ui.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/banner.js": "/assets/npp/npp/components/banner.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/bottom-nav.js": "/assets/npp/npp/components/bottom-nav.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/data-table.js": "/assets/npp/npp/components/data-table.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/empty-state.js": "/assets/npp/npp/components/empty-state.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/lightbox.js": "/assets/npp/npp/components/lightbox.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/loading.js": "/assets/npp/npp/components/loading.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/map.js": "/assets/npp/npp/components/map.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/modal.js": "/assets/npp/npp/components/modal.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/numpad.js": "/assets/npp/npp/components/numpad.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/payout.js": "/assets/npp/npp/components/payout.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/qr.js": "/assets/npp/npp/components/qr.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/sales-matrix.js": "/assets/npp/npp/components/sales-matrix.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/season-picker.js": "/assets/npp/npp/components/season-picker.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/toast.js": "/assets/npp/npp/components/toast.js?v={{ npp_v }}",
-    "/assets/npp/npp/components/xlsx.js": "/assets/npp/npp/components/xlsx.js?v={{ npp_v }}",
-    "/assets/npp/npp/views/_config.js": "/assets/npp/npp/views/_config.js?v={{ npp_v }}"
-  }
-}
-</script>
+<link rel="stylesheet" href="{{ base }}/shell.css">
 
 <script>
     // Inject server-side context into a global the SPA can read.
@@ -60,10 +28,7 @@
         customerName: {{ customer_name|tojson }},
         isManager: {{ (is_manager or 0)|tojson }},
         baseUrl: "{{ frappe.utils.get_url() }}",
-        csrfToken: "{{ frappe.session.csrf_token if frappe.session.csrf_token else '' }}",
-        // Đổi mỗi lần tải trang (server-rendered) → cache-bust cho view module
-        // lazy-load, vì /assets bị Frappe cache 'immutable' 1 năm.
-        assetVersion: {{ npp_v | tojson }}
+        csrfToken: "{{ frappe.session.csrf_token if frappe.session.csrf_token else '' }}"
     };
 </script>
 {% endblock %}
@@ -119,5 +84,13 @@
     </div>
 </div>
 
-<script type="module" src="/assets/npp/npp/shell.js?v={{ frappe.utils.now() }}"></script>
+<script type="module" src="{{ base }}/shell.js"></script>
+<script>
+    // iPhone dưới iOS 13.4 không đọc được ?. và ?? trong mã của portal: trang sẽ trống trơn, phải nói đúng lý do.
+    try { new Function('a?.b ?? c'); } catch (e) {
+        if (e instanceof SyntaxError) document.getElementById('npp-view').innerHTML = '<div class="npp-empty"><div class="npp-empty-icon">📵</div>'
+            + '<div class="npp-empty-title">Máy này quá cũ nên không mở được portal</div>'
+            + '<div class="npp-text-sm">iPhone cần iOS 13.4 trở lên. Cập nhật phần mềm của máy hoặc dùng máy khác.</div></div>';
+    }
+</script>
 {% endblock %}

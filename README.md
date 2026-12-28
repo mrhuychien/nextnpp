@@ -99,8 +99,41 @@ npp/
 ├── public/npp/ # Frontend ES modules
 ├── www/        # Web Page route /npp
 ├── fixtures/   # Custom Field auto-loaded on install
-└── hooks.py    # Frappe hooks (redirects, fixtures)
+├── asset_renderer.py  # Phục vụ public/npp ở /npp-assets/<phiên bản>/…
+└── hooks.py    # Frappe hooks (redirects, fixtures, page_renderer)
 ```
+
+## Chạy đúng trên iPhone cũ
+
+- **Trước đây hỏng gì**: `/npp` dựa vào import map để lấy bản mới của `lib/`, `components/`. iPhone dưới iOS 16.4
+  không hiểu import map: cập nhật xong, máy đó chạy lẫn tệp mới với tệp cũ còn trong bộ nhớ đệm. Dưới iOS 15 thì khung ảnh
+  sản phẩm mất chiều cao (`aspect-ratio`); dưới 14.5 thì hộp thoại không phủ màn hình (`inset`), các ô trong hàng dính liền
+  nhau (`gap` của khung flex), biểu đồ báo hỏng (Chart.js 4). Máy đời mới thì lần mở nào cũng phải tải lại mọi tệp.
+- **Giờ thế nào**:
+  - Trang nạp mọi tệp từ `/npp-assets/<phiên bản>/…`, phiên bản là băm nội dung của chính các tệp đó. Import tương đối trong
+    JS tự mang theo, nên cập nhật xong thì **lần mở đầu đã là bản mới** trên mọi máy; giữa hai lần cập nhật không phải tải lại
+    tệp nào.
+  - Hộp thoại viết bằng `top / right / bottom / left`. Khe giữa các ô, khung ảnh 4:3, chữ dài tự xuống dòng có phần thay thế ở
+    cuối `shell.css` (các khối `@supports not`): chỉ máy cũ mới đọc.
+  - Máy không đọc được Chart.js 4 thì tự nạp Chart.js 3.9.1 (`components/chart.js`).
+  - Giờ Frappe trả về (`2026-01-31 08:30:15.123`) hiện đúng thành ngày tháng; bấm chuyển trang, làm mới thì chỗ cần xem không
+    nằm khuất sau thanh tiêu đề (`shell.js`, mục 1b).
+  - Bàn phím số vừa cả màn iPhone SE đời đầu và khi cầm ngang máy (trước đây mất tên hàng và nút ✕, máy nào cũng vậy).
+  - Máy dưới iOS 13.4 không đọc được mã của portal: trang nói đúng lý do.
+- **Khi viết thêm mã**:
+  - import luôn **tương đối** (`'../lib/dom.js'`), không gắn `?v=`: gắn là một module chạy thành hai bản.
+  - Đừng dời tệp khỏi `npp/public/npp`: tab mở từ trước lần cập nhật còn xin tệp ở `/assets/npp/npp/…`. Bản đồ và mã QR
+    (`vendor/`) vẫn nằm ở đó vì CSS của Leaflet kéo theo ảnh.
+  - Khung flex mới có `gap` (kể cả viết trong `style="…"` của JS), ô mới có `aspect-ratio` thì thêm phần thay thế ở cuối
+    `shell.css`; `tests/may_cu_check.py` nêu tên chỗ nào còn thiếu.
+- **Kiểm** (không cần bench): đã thử phá 78 kiểu, kiểu nào cũng làm bộ kiểm đỏ.
+  ```bash
+  python3 -B tests/may_cu_check.py                     # CSS, JS, import, phiên bản trong đường dẫn (renderer thật)
+  NODE_PATH=$(npm root -g) node tests/may_cu_ui.js     # trong Chromium: cập nhật rồi mở lại, hộp thoại, khe giữa các ô, biểu đồ
+  ```
+- **Giới hạn**: cần iOS 13.4 trở lên. Chưa thử trên bench thật và iPhone thật.
+- Cập nhật bản này: `bench build --app npp` → `bench restart` (không cần migrate). Trang tự bỏ danh sách hook cũ trong Redis
+  nên không cần `clear-cache`.
 
 ## Customize
 
@@ -114,7 +147,7 @@ npp/
 ```bash
 # Sửa file frontend
 vim apps/npp/npp/public/npp/views/dashboard.js
-# Hard refresh trình duyệt (Cmd+Shift+R)
+# Tải lại trang là thấy: tệp đổi thì địa chỉ /npp-assets/<phiên bản>/ đổi theo
 
 # Sửa file backend
 vim apps/npp/npp/api/dashboard.py
@@ -128,10 +161,11 @@ bench build --app npp
 
 | Lỗi | Khắc phục |
 |---|---|
-| 404 `/assets/npp/npp/shell.js` | `bench build --app npp` |
+| 404 `/npp-assets/…` | `bench restart`; vẫn còn thì `bench --site <site-name> clear-cache` |
+| 404 `/assets/npp/npp/vendor/…` (bản đồ, mã QR) | `bench build --app npp` |
 | `frappe.call` báo 403 | Kiểm tra User → Customer link |
 | Pricing Rule không apply | Check `applicable_for = "Customer"` + `pr_detail.customer` đúng |
-| Static asset cache | Hard refresh hoặc đổi `?v=` query trong npp.html |
+| Cập nhật rồi vẫn thấy bản cũ | Tải lại trang; vẫn cũ thì máy chủ chưa `git pull` hoặc chưa `bench restart` |
 
 ## License
 

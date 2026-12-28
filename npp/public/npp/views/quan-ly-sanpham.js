@@ -2,22 +2,11 @@ import { html, loadInto, newRun, allParts } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { loadChartLib } from '../components/chart.js';
 
-let chartLib = null, charts = [], _groups = [], _months = 3, _top = [], _movers = {}, _upMode = 'abs';
+let charts = [], _groups = [], _months = 3, _top = [], _movers = {}, _upMode = 'abs';
 const _skuSort = { key: 'revenue', dir: -1 };
 let _drill = null;       // SKU đang mở danh sách "NPP thiếu": { code, name }
-
-async function loadChartLib() {
-    if (chartLib) return chartLib;
-    return new Promise((resolve, reject) => {
-        if (window.Chart) { chartLib = window.Chart; return resolve(chartLib); }
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
-        s.onload = () => { chartLib = window.Chart; resolve(chartLib); };
-        s.onerror = () => reject(new Error('Không tải được Chart.js'));
-        document.head.appendChild(s);
-    });
-}
 
 export function managerNav(active) {
     const items = [['#/quan-ly', 'ov', '📊 Tổng quan'], ['#/ql-sp', 'sp', '📦 Sản phẩm'], ['#/ql-npp', 'npp', '🔍 Chi tiết NPP'],

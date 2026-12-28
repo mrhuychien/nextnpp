@@ -90,7 +90,7 @@
 
 .npp-app::before {
     content: '';
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background:
         radial-gradient(ellipse at 20% 20%, var(--npp-season-glow) 0%, transparent 50%),
         radial-gradient(ellipse at 80% 80%, var(--npp-season-glow) 0%, transparent 50%);
@@ -225,7 +225,7 @@
 
 /* ─── Modal ─── */
 .npp-modal-mount {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(15, 23, 42, 0.5);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
@@ -265,7 +265,7 @@
 
 /* ─── Loading overlay ─── */
 .npp-loading-mount {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
@@ -661,7 +661,7 @@
     bottom: calc(var(--npp-bottom-h) + 60px);
     left: 0; right: 0;
     background: rgba(255,255,255,0.96);
-    backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     border-top: 1px solid var(--npp-border);
     padding: 0.75rem 1rem;
     text-align: center;
@@ -870,7 +870,7 @@
 /* ─── Bàn phím số riêng (nhập số lượng khi đặt hàng) ─── */
 /* z-index trên modal (9999) & loading (10000), dưới lightbox (10050). */
 .npp-numpad-mount {
-    position: fixed; inset: 0; z-index: 10040;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10040;
     display: flex; align-items: flex-end; justify-content: center;
     background: rgba(15, 23, 42, 0.45);
     backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
@@ -882,6 +882,7 @@
     padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
     box-shadow: var(--npp-shadow-lg);
     animation: nppModalUp 0.2s ease;
+    max-height: 100%; overflow-y: auto;     /* điện thoại nằm ngang: cuộn được tới nút ✕ và nút Xong */
 }
 @media (min-width: 768px) {
     .npp-numpad-mount { align-items: center; }
@@ -915,11 +916,16 @@
     border-radius: var(--npp-radius-md); background: var(--npp-season-grad);
     color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer; font-family: inherit;
 }
+@media (max-height: 500px) {     /* màn thấp (iPhone SE đời đầu): thu lại cho vừa cả bàn phím, không mất tên hàng và nút ✕ */
+    .npp-numpad-display { font-size: 1.6rem; padding: 2px 12px; margin: 6px 0; }
+    .npp-numpad-grid button { height: 44px; }
+    .npp-numpad-done { padding: 10px; }
+}
 
 /* ─── Lightbox xem ảnh to ─── */
 img.npp-zoomable { cursor: zoom-in; }
 .npp-lightbox {
-    position: fixed; inset: 0; z-index: 10050;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10050;
     display: none; align-items: center; justify-content: center;
     background: rgba(0, 0, 0, 0.9);
     backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
@@ -1206,3 +1212,98 @@ img.npp-zoomable { cursor: zoom-in; }
 .npp-ld-shortbox .npp-text-muted { color: #b91c1c; opacity: .75; }
 #npp-ld-shortlist:empty, #npp-ld-review-short:empty { display: none; }
 .npp-ld-stockwarn { color: var(--npp-danger); font-weight: 700; }
+
+/* ═══ iPhone cũ (portal chạy từ iOS 13.4) ═══
+   Chữ không ngắt được (tên dính liền, số quá dài) phải tự xuống dòng: iOS dưới 15.4 chưa hiểu overflow-wrap: anywhere. */
+@supports not (overflow-wrap: anywhere) {
+    .npp-tg-why, .npp-ld-who .npp-font-bold, #npp-tg-totals > .npp-kpi-card { word-break: break-word; }
+    @media (max-width: 767px) { .npp-km-tab .npp-table td, .npp-km-hist .npp-table td { word-break: break-word; } }
+}
+
+/* Khung ảnh sản phẩm 4:3: iOS dưới 15 chưa có aspect-ratio, khung chỉ có ảnh nền nên cao 0. */
+@supports not (aspect-ratio: 1) { .npp-product-img { padding-top: 75%; } }
+
+/* gap của khung flex chỉ có từ iOS 14.5 (gap của lưới thì có từ lâu); máy đó cũng chưa hiểu margin-inline nên dùng nó để
+   nhận ra. Thêm khung flex mới có gap từ 4px thì thêm lề thay thế ở đây — tests/may_cu_check.py đỏ nếu thiếu. */
+@supports not (margin-inline: 0) {
+    /* hàng ngang */
+    .npp-header-actions > * + * { margin-left: 0.25rem; }
+    .npp-qty-control > * + *, .npp-pick-meta > * + * { margin-left: 4px; }
+    .npp-dh-tabs > * + *, .npp-pay-head > * + *, .npp-gap-2:not(.npp-flex-wrap) > * + * { margin-left: 0.5rem; }
+    .npp-numpad-head > * + *, .npp-pick-row > * + * { margin-left: 8px; }
+    .npp-cn-invrow > * + *, .npp-ht-row > * + * { margin-left: 10px; }
+    .npp-policy-card > * + *, .npp-km-callout > * + *, .npp-cta-block > * + * { margin-left: 0.75rem; }
+    .npp-pager > * + * { margin-left: 12px; }
+    .npp-view-banner > * + *, .npp-dash-card > * + * { margin-left: 1rem; }
+    /* nút Quay lại có lúc ẩn: lề đi theo nút */
+    .npp-header-inner > .npp-icon-btn { margin-right: 0.5rem; }
+    .npp-header-inner > .npp-header-actions { margin-left: 0.5rem; }
+    /* biểu tượng, ô tích đứng cạnh chữ trần (chữ trần không nhận lề được) */
+    .npp-btn-primary > i, .npp-btn-danger > i, .npp-dh-cta > i { margin-right: 0.5rem; }
+    .npp-chip > * { margin-left: 6px; }
+    .npp-km-result label > input { margin-right: calc(var(--checkbox-right-margin, 0px) + 6px) !important; }   /* cộng vào lề !important Frappe đặt */
+    .npp-check > input, label.npp-flex[style*="gap:8px"] > input { margin-right: calc(var(--checkbox-right-margin, 0px) + 8px) !important; }
+    .npp-km-opt > span { margin-left: 0.6rem; }
+    .npp-km-opt > small { padding-left: 0.6rem; }   /* lề trái của nó là auto */
+    /* cột */
+    .npp-pick-list > * + * { margin-top: 6px; }
+    .npp-season-option > * + *, .npp-toast-mount > * + * { margin-top: 0.5rem; }
+    .npp-aging-list > * + * { margin-top: 0.75rem; }
+    .npp-loading-mount > * + * { margin-top: 1rem; }
+    .npp-empty > :not(:last-child), .npp-product-card > :not(:last-child) { margin-bottom: 0.5rem; }   /* phần tử con có lề trên riêng */
+    @media (max-width: 767px) { .npp-dashboard-grid > :not(:last-child) { margin-bottom: 0.75rem; } }  /* từ 768px là lưới */
+    /* hàng tự xuống dòng: lề bên phải và bên dưới từng phần tử, khung lùi lại đúng chừng đó */
+    .npp-ql-filters > *, .npp-km-result > *, .npp-gap-2.npp-flex-wrap > * { margin-right: 0.5rem; margin-bottom: 0.5rem; }
+    .npp-ql-filters, .npp-km-result, .npp-gap-2.npp-flex-wrap { margin-right: -0.5rem; margin-bottom: -0.5rem; }
+    .npp-ql-nav > * { margin: 0.5rem 0.5rem 0 0; }     /* lề ở phía trên: lề dưới của khung còn gộp với lề của khối sau nó */
+    .npp-ql-nav { margin-top: -0.5rem; margin-right: -0.5rem; }
+    .npp-main > .npp-ql-nav:first-child { margin-top: 0.25rem; }   /* đứng đầu màn, không có lề nào ở trên để gộp */
+    .npp-map-legend > * { margin-right: 1rem; margin-bottom: 0.75rem; }
+    .npp-map-legend { margin-right: -1rem; margin-bottom: -0.75rem; }
+    .npp-pay-rhead > * { margin-right: 0.5rem; margin-bottom: 0.25rem; }
+    .npp-pay-rhead { margin-right: -0.5rem; margin-bottom: -0.25rem; }
+    .npp-pay-cell > * { margin-left: 0.35rem; }
+    .npp-pay-cell { margin-left: -0.35rem; }
+    .npp-pay-acts > *, .npp-acc-acts > *, .npp-chip-row > * { margin-right: 6px; margin-bottom: 6px; }
+    .npp-pay-acts, .npp-acc-acts, .npp-chip-row { margin-right: -6px; margin-bottom: -6px; }
+    /* khung có nền, viền: bớt vào lề trong */
+    .npp-risk-bar > * { margin: 0.5rem 1rem 0.5rem 0; }
+    .npp-risk-bar { padding: 0.25rem 0 0.25rem 1rem; }
+    .npp-acc-row > * { margin-right: 10px; margin-bottom: 10px; }
+    .npp-acc-row { padding-right: calc(1rem - 10px); padding-bottom: calc(1rem - 10px); }
+    .npp-acc-row > .npp-acc-acts { margin-right: 4px; margin-bottom: 4px; }          /* các nút bên trong đã có lề 6px */
+    .npp-ld-customer > * { margin-right: 12px; margin-bottom: 12px; }
+    .npp-ld-customer { padding-right: calc(1rem - 12px); padding-bottom: calc(1rem - 12px); }
+    .npp-note-block[style*="flex-wrap:wrap"] > * { margin-right: 8px; margin-bottom: 8px; }
+    .npp-note-block[style*="flex-wrap:wrap"] { padding-right: calc(0.875rem - 8px); padding-bottom: calc(0.625rem - 8px); }
+    @media (min-width: 768px) {
+        .npp-bulkbar > * { margin: 0 0.25rem 0.5rem; }
+        .npp-bulkbar > .npp-bulkbar-count { margin-right: 0.5rem; }
+        .npp-bulkbar { padding: 0.6rem 0.5rem 0.1rem; }
+    }
+    @media (max-width: 767px) {
+        .npp-bulkbar > * { margin: 0 0.4rem 0.4rem 0; }
+        .npp-bulkbar { padding: 0.5rem 0.1rem 0.1rem 0.5rem; }
+        /* ô của bảng xếp thành thẻ */
+        .npp-table td.npp-tg-cell > * { margin-left: 0.35rem; margin-top: 0.35rem; }
+        .npp-km-tab .npp-table td > *, .npp-km-hist .npp-table td > * { margin-left: 0.35rem; }
+        .npp-km-hist td[data-label="Bàn giao"] > .npp-badge { margin-right: 0.35rem; }   /* nhãn rồi tới chữ trần */
+    }
+    /* gap viết ngay trong style của khung */
+    .npp-flex[style*="gap:4px"]:not(.npp-flex-wrap) > * + * { margin-left: 4px; }
+    .npp-flex[style*="gap:6px"]:not(.npp-flex-wrap) > * + *, [style*="display:flex;align-items:center;gap:6px"] > * + * { margin-left: 6px; }
+    .npp-flex[style*="gap:8px"]:not(.npp-flex-wrap) > * + * { margin-left: 8px; }
+    .npp-flex[style*="gap:10px"]:not(.npp-flex-wrap) > * + *, [style*="display:flex;gap:10px"] > * + * { margin-left: 10px; }
+    [style*="flex-direction:column;gap:8px"] > :not(:last-child) { margin-bottom: 8px; }
+    [style*="flex-direction:column;gap:10px"] > :not(:last-child) { margin-bottom: 10px; }
+    .npp-flex-wrap[style*="gap:6px"] > * { margin-right: 6px; margin-bottom: 6px; }
+    .npp-flex-wrap[style*="gap:6px"] { margin-right: -6px; margin-bottom: -6px; }
+    .npp-flex-wrap[style*="gap:8px"] > * { margin-right: 8px; margin-bottom: 8px; }
+    .npp-flex-wrap[style*="gap:8px"] { margin-right: -8px; margin-bottom: -8px; }
+    .npp-flex-wrap[style*="gap:10px"] > * { margin-right: 10px !important; margin-bottom: 10px !important; }   /* đè margin:0 viết ngay trong style */
+    .npp-flex-wrap[style*="gap:10px"] { margin-right: -10px; margin-bottom: -10px; }
+    .npp-flex-wrap[style*="gap:14px"] > * { margin-right: 14px; margin-bottom: 14px; }
+    .npp-flex-wrap[style*="gap:14px"] { margin-right: -14px; margin-bottom: -14px; }
+    .npp-flex-wrap[style*="gap:"] > .npp-flex-wrap[style*="gap:"] { margin-right: 0; margin-bottom: 0; }       /* khung lồng nhau: lề trong đã đủ */
+    .npp-flex-wrap[style*="gap:8px"] > .npp-flex-wrap[style*="gap:6px"] { margin-right: 2px; margin-bottom: 2px; }
+}

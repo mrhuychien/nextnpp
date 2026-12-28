@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 
 from npp.api._utils import is_manager
+from npp.asset_renderer import asset_base
 
 no_cache = 1  # SPA shell, no server-side caching
 
@@ -45,6 +46,7 @@ def get_context(context: dict) -> dict:
             "customer": customer or "",
             "customer_name": customer_name or "",
             "is_manager": 1 if is_manager() else 0,
+            "asset_base": asset_base(),  # mọi tệp giao diện nạp từ /npp-assets/<băm nội dung các tệp>/…
             "no_cache": 1,
         }
     )

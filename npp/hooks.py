@@ -21,6 +21,13 @@ web_include_css = []
 web_include_js = []
 
 # ─────────────────────────────────────────────────────────────────────
+# Tệp giao diện của /npp ở /npp-assets/<phiên bản>/…: máy nào cũng nhận bản mới
+# ngay lần mở đầu sau khi cập nhật, kể cả iPhone không hiểu import map
+# (iOS dưới 16.4) — xem npp/asset_renderer.py
+# ─────────────────────────────────────────────────────────────────────
+page_renderer = ["npp.asset_renderer.NPPAssetRenderer"]
+
+# ─────────────────────────────────────────────────────────────────────
 # Website redirects — legacy URLs → new SPA routes
 # Frappe uses these as 301 redirects via website_redirects hook.
 # ─────────────────────────────────────────────────────────────────────

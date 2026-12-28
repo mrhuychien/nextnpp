@@ -20,16 +20,22 @@ export function formatVNDShort(n) {
     return formatNumber(n) + ' ₫';
 }
 
+// Safari cũ không đọc được 'YYYY-MM-DD HH:MM:SS.ffffff' (giờ Frappe trả về: modified, creation…) → viết lại thành '…THH:MM:SS'.
+function toDate(x) {
+    if (x instanceof Date) return x;
+    return new Date(typeof x === 'string' ? x.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d(:\d\d)?)(\.\d+)?$/, '$1T$2') : x);
+}
+
 export function formatDate(input) {
     if (!input) return '-';
-    const d = input instanceof Date ? input : new Date(input);
+    const d = toDate(input);
     if (isNaN(d.getTime())) return String(input);
     return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 export function formatDateTime(input) {
     if (!input) return '-';
-    const d = input instanceof Date ? input : new Date(input);
+    const d = toDate(input);
     if (isNaN(d.getTime())) return String(input);
     return d.toLocaleString('vi-VN', {
         day: '2-digit', month: '2-digit', year: 'numeric',

@@ -5,14 +5,7 @@ import { showToast } from '../components/toast.js';
 import { showLoading, hideLoading } from '../components/loading.js';
 import { showModal, closeModal } from '../components/modal.js';
 import { openNumpad } from '../components/numpad.js';
-// _config.js nạp ĐỘNG kèm ?v= để bust cache 'immutable' của /assets — đổi tên
-// field/config có hiệu lực chỉ với F5, không cần hard-refresh.
-let PRICE_LIST, ITEM_GROUPS, ITEM_FIELDS, SI_FIELDS, ZALO_PHONE, cleanItemName;
-async function loadConfig() {
-    const v = encodeURIComponent(window.NPP_CONTEXT?.assetVersion || '');
-    const cfg = await import(v ? `./_config.js?v=${v}` : './_config.js');
-    ({ PRICE_LIST, ITEM_GROUPS, ITEM_FIELDS, SI_FIELDS, ZALO_PHONE, cleanItemName } = cfg);
-}
+import { PRICE_LIST, ITEM_GROUPS, ITEM_FIELDS, SI_FIELDS, ZALO_PHONE, cleanItemName } from './_config.js';
 
 const QTY = {};   // item_code → qty (số thùng)
 let activeTab = 'traditional';
@@ -47,7 +40,6 @@ const NO_PRODUCTS = `<div class="npp-empty"><div class="npp-empty-icon">📭</di
             <div class="npp-text-sm">Hiện chưa có sản phẩm nào để đặt. Vui lòng liên hệ quản lý kênh.</div></div>`;
 
 export async function render({ container, query }, keep = false) {
-    await loadConfig();   // nạp _config.js (versioned) trước khi dùng
     const hidden = await fetchHidden().catch((err) => {
         if (keep) throw err;      // lượt Làm mới: báo hỏng, giữ danh sách ẩn đang có
         return new Set();         // lỗi / site chưa có chức năng → coi như không ẩn gì: form vẫn chạy, server vẫn chặn khi tạo đơn
