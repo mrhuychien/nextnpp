@@ -13,7 +13,7 @@ import { formatNumber, escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 import { showLoading, hideLoading } from '../components/loading.js';
-import { showModal, closeModal } from '../components/modal.js';
+import { showModal, closeModal, modalRun } from '../components/modal.js';
 import { openNumpad } from '../components/numpad.js';
 import { emptyState } from '../components/empty-state.js';
 import { pickCustomer } from '../components/account-ui.js';
@@ -281,8 +281,9 @@ function choose(then) {
     pickCustomer({ title: 'Gán đơn cho NPP…' }, async (c) => {
         closeModal();
         picked = { customer: c.customer, customer_name: c.customer_name };
+        const live = modalRun();
         const done = await loadItems();
-        if (done && then) then();     // tải hỏng, hoặc đã sang màn khác → không mở bảng xác nhận
+        if (done && then && live()) then();     // tải hỏng, đã sang màn khác / mở hộp khác → không mở bảng xác nhận
     });
 }
 
@@ -532,9 +533,10 @@ function showSuccess(saved, who, rows, totals) {
     document.getElementById('npp-ld-delete').addEventListener('click', async () => {
         if (!confirm(`Xóa đơn ${saved.name}?`)) return;
         showLoading('Đang xóa đơn...');
+        const live = modalRun();
         try {
             await api.call(O + 'staff_delete_order', { invoice: saved.name });
-            closeModal();
+            if (live()) closeModal();
             showToast('Đã xóa đơn', 'success');
         } catch (err) {
             showToast('Lỗi xóa: ' + (err.message || ''), 'error');

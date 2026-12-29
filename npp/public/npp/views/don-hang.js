@@ -253,12 +253,13 @@ function renderNoteSection(inv) {
 
 async function deleteOrder(name) {
     if (!confirm('Xóa đơn hàng này?')) return;
+    const here = location.hash;
     showLoading('Đang xóa...');
     try {
         await api.remove('Sales Invoice', name);
         hideLoading();
         showToast('Đã xóa đơn', 'success');
-        location.hash = '#/don-hang';
+        if (location.hash === here) location.hash = '#/don-hang';   // đã bấm Lùi trong lúc đợi thì đứng yên ở đó
     } catch (err) {
         hideLoading();
         showToast('Lỗi: ' + err.message, 'error');

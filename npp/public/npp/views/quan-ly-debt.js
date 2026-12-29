@@ -330,11 +330,12 @@ function pdfModal(customer) {
         if (from_date && to_date && from_date > to_date) return showToast('"Từ ngày" phải trước "Đến ngày"', 'warning');
         const btn = document.getElementById('db-pdf-go');
         btn.disabled = true; btn.textContent = '⏳ Đang tạo PDF…';
+        const live = modalRun();
         try {
             if (one) await api.downloadPost('npp.api.recon.export_reconciliation', { customer, from_date, to_date });
             else await api.downloadPost('npp.api.recon.export_reconciliation_bulk',
                 { customers: rows.map((x) => x.customer), from_date, to_date });
-            closeModal();
+            if (live()) closeModal();
             showToast('Đã tải biên bản đối chiếu', 'success');
         } catch (err) {
             showToast('Lỗi: ' + ((err && err.message) || ''), 'error');

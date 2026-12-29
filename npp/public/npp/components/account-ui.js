@@ -195,6 +195,7 @@ export async function openCreateCustomer(onDone) {
         const customer_name = val('npp-nc-name');
         if (!customer_name) return showToast('Nhập tên NPP', 'warning');
         busy(e.currentTarget, 'Đang tạo…', async () => {
+            const still = modalRun();
             const r = await acc('create_customer', clean({
                 customer_name, territory: val('npp-nc-terr'), phone: val('npp-nc-phone'),
                 tax_id: val('npp-nc-tax'), address: val('npp-nc-addr'),
@@ -202,7 +203,7 @@ export async function openCreateCustomer(onDone) {
             showToast(`Đã tạo NPP ${r.customer_name}`, 'success');
             if (onDone) onDone(r);
             if (r.account) showLoginLink({ ...r.account, full_name: r.customer_name, customer_name: r.customer_name }, onDone);
-            else closeModal();
+            else if (still()) closeModal();
         });
     });
 }
@@ -265,9 +266,10 @@ export function reassignAccount(account, onDone) {
     pickCustomer({ title: `Gán "${account.full_name || account.user}" cho NPP…` }, async (c) => {
         if (c.customer === account.customer) return closeModal();
         if (!confirm(`Chuyển tài khoản sang NPP "${c.customer_name}"? Tài khoản sẽ thấy dữ liệu của NPP mới.`)) return;
+        const live = modalRun();
         try {
             await acc('assign_customer', { user: account.user, customer: c.customer });
-            closeModal();
+            if (live()) closeModal();
             showToast('Đã gán NPP cho tài khoản', 'success');
             if (onDone) onDone();
         } catch (err) {

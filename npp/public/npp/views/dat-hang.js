@@ -3,7 +3,7 @@ import { formatNumber, escapeHtml, debounce } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 import { showLoading, hideLoading } from '../components/loading.js';
-import { showModal, closeModal } from '../components/modal.js';
+import { showModal, closeModal, modalRun } from '../components/modal.js';
 import { openNumpad } from '../components/numpad.js';
 import { PRICE_LIST, ITEM_GROUPS, ITEM_FIELDS, SI_FIELDS, ZALO_PHONE, cleanItemName } from './_config.js';
 
@@ -549,11 +549,11 @@ function copyZalo(msg) {
 async function deleteAndClose(name) {
     if (!confirm(`Xóa đơn ${name}?`)) return;
     showLoading('Đang xóa đơn...');
+    const live = modalRun();
     try {
         await api.remove('Sales Invoice', name);
-        closeModal();
+        if (live()) { closeModal(); location.hash = '#/don-hang'; }   // đã bấm Lùi trong lúc đợi thì đứng yên ở đó
         showToast('Đã xóa đơn', 'success');
-        location.hash = '#/don-hang';
     } catch (err) {
         showToast('Lỗi xóa: ' + (err.message || ''), 'error');
     } finally {

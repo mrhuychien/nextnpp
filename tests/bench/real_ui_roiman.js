@@ -1,9 +1,10 @@
 // Trình duyệt THẬT + server Frappe THẬT: rời một màn lúc nó CÒN ĐANG TẢI hoặc CÒN MỞ HỘP THOẠI thì màn mới phải còn nguyên.
 // Từng có: (1) đang ở #/quan-ly mà bấm sang màn khác khi npp.api.manager.overview chưa về → lượt cũ ghi vào phần tử đã
 // rời trang, ném lỗi, và shell.js vẽ "Lỗi tải trang" đè lên màn đang xem; (2) hộp thoại đang mở mà bấm Lùi → URL về màn
-// trước nhưng hộp vẫn che màn đó.
+// trước nhưng hộp vẫn che màn đó; (3) bấm Lưu trong một hộp rồi mở hộp khác lúc máy chủ chưa trả lời → lượt lưu về thì
+// đóng luôn hộp mới mở.
 //   node real_ui_roiman.js [http://127.0.0.1:8000]      (chạy reset.sh trước)
-const { ok, mk, giu, den, sua, gia, khuyenMai, cho, yen, step, cmds, open, sang, text, title, hop, hash, api, kich, chay } = require('./ui_chung.js');
+const { ok, mk, giu, den, sua, gia, khuyenMai, cho, yen, step, cmds, open, sang, text, toasts, title, hop, hash, api, kich, chay } = require('./ui_chung.js');
 const nav = (r) => `.npp-nav-item[data-route="${r}"]`;
 const bxsd = (p, sel) => p.locator('.npp-product-card[data-code="BXSD"] ' + sel);
 
@@ -42,10 +43,38 @@ async function soat(p, man, khac, thu, xau) {
     }
 }
 
+// LƯU trong hộp thoại mà máy chủ trả lời chậm. Mỗi việc làm 3 lượt: (0) đợi tại chỗ → hộp của nó tự đóng, đứng ở `toi`
+// (hoặc mở lại hộp `con` với số liệu mới hỏi từ `hoi`); (1) đóng hộp, mở hộp khác ngay màn đó → hộp mới còn nguyên;
+// (2) sang màn khác, mở hộp khác → không đụng gì tới chỗ đang đứng. Lượt nào cũng báo kết quả `bao`; còn ở màn đó thì
+// nạp lại `nap`. `bam` = các chỗ bấm lần lượt ([ô, chữ] = điền), chỗ cuối là nút lưu. Các trang `ps` chia nhau làm.
+const MUA = 'Chọn giao diện theo mùa', LUOT = ['đợi tại chỗ', 'mở hộp khác ở màn đó', 'sang màn khác mở hộp khác'];
+const dongHop = async (p) => { if (await hop(p)) await p.click('#npp-modal-close'); };
+async function luuCham(ten, ps, khac, viec) {
+  const sai = [], hang = viec.slice();
+  const lam = async (p, { man, cmd, bao, baoXa = bao, bam, con = '', hoi, toi = man, nap }, luot) => {
+    if (hash(p) !== man) await step(p, () => sang(p, man));
+    for (const x of bam.slice(0, -1)) await (Array.isArray(x) ? p.fill(...x) : p.click(x));
+    const g = giu(p, cmd); await p.click(bam.at(-1)); await den(p, g);
+    if (luot === 2) await step(p, () => sang(p, khac)); else if (luot === 1) await dongHop(p);
+    if (luot) await p.click('#npp-btn-season');
+    let ra, dung;
+    if (luot === 2) { ra = await giaoMuon(p, g); dung = 'hiện thông báo: ✓ ' + baoXa; }
+    else {
+      p.calls.length = 0; await toasts(p); g.giao(); await yen(p);
+      ra = [await hop(p), hash(p), ...await toasts(p), ...[nap, hoi].filter((x) => p.calls.some((c) => c.cmd === x))].join(' | ');
+      dung = (luot ? [MUA, man, '✓ ' + baoXa, nap] : [con, toi, '✓ ' + bao, nap, hoi]).filter((x) => x !== undefined).join(' | ');
+    }
+    if (ra !== dung) sai.push(`${cmd}, ${LUOT[luot]}: ${ra.replace(/\s+/g, ' ') || 'không báo gì'}`);
+    await dongHop(p);
+  };
+  await Promise.all(ps.map(async (p) => { for (let v; (v = hang.shift());) for (const luot of [0, 1, 2]) await lam(p, v, luot); }));
+  ok(!sai.length, `${ten}: ${viec.length} việc lưu trong hộp thoại mà máy chủ trả lời chậm — hộp của nó tự đóng, hộp mở sau đó còn nguyên, vẫn báo kết quả` + (sai.length ? ` — SAI ${sai.length}:\n     ` + sai.join('\n     ') : ''));
+}
+
 chay(async (browser) => {
   const NPP = ['npp-test@example.com', 'Npp@123456xyz'], QL = ['ql@example.com', 'Ql@123456xyz'], may = { width: 1200, height: 900 }, dt = { width: 390, height: 800 };
-  const [n, n2, m, ...ql] = await Promise.all([mk(browser, dt, ...NPP), mk(browser, dt, ...NPP), ...[1, 2, 3, 4].map(() => mk(browser, may, ...QL))]);
-  await Promise.all([open(n, ''), open(n2, '#/cong-no'), ...[m, ...ql].map((p) => open(p, '#/ql-ht'))]);
+  const [n, n2, n3, n4, m, m2, ...ql] = await Promise.all([...[1, 2, 3, 4].map(() => mk(browser, dt, ...NPP)), ...[1, 2, 3, 4, 5].map(() => mk(browser, may, ...QL))]);
+  await Promise.all([open(n, ''), ...[n2, n3, n4].map((p) => open(p, '#/cong-no')), ...[m, m2, ...ql].map((p) => open(p, '#/ql-ht'))]);
   await api(m, 'npp.api.accounts.create_customer', { customer_name: 'NPP Thái Bình', with_account: 0 }).catch(() => { /* đã có */ });
   const don = (await api(n, 'npp.api.orders.create_order', { items: [{ item_code: 'BXSD', cases: 2 }] })).name;
 
@@ -156,12 +185,83 @@ chay(async (browser) => {
     g = giu(n, 'promo.npp_overview'); await n.click('#as-go'); await den(n, g); await step(n, () => sang(n, '#/cong-no'));
     loi = await giaoMuon(n, g);
     ok(lai === '👤 Chị Lan' && !loi, 'chuyển điểm bán xong: hộp nhân viên mở lại; đã sang màn khác thì không' + (lai === '👤 Chị Lan' ? '' : ` — mở lại "${lai}"`) + (loi && ' — ' + loi));
+    await chuyen(); g = giu(n, 'promo.assign_points'); await n.click('#as-go'); await den(n, g); await step(n, () => sang(n, '#/cong-no'));
+    const ct = giu(n, 'outstanding.voucher_detail'); await n.click('.npp-cn-row'); await den(n, ct); g.giao(); await yen(n); ct.giao(); await yen(n);
+    ok(await hop(n) === '📝 Journal Entry BT-THU', 'đang chuyển điểm bán mà sang Công nợ mở một chứng từ: chứng từ vẫn tải xong, không kẹt ở khung đang tải — ' + await hop(n));
   };
 
-  // Hai trang chạy kịch bản riêng ở trên; các trang kia chia nhau soát mọi màn, cùng lúc.
+  // ── lưu trong hộp thoại mà máy chủ trả lời chậm: NPP ──
+  const daTra = { eligible: true, rounds: [{ round: 1, paid: true, payout_date: '2026-01-05', photos: [{ url: '/assets/frappe/images/frappe-favicon.svg' }] }] };
+  const nppLuu = async () => {
+    const KM = '#/khuyen-mai', DS = 'promo.npp_overview', TT = 'promo.payout_progress', lan = '.npp-km-staffrow:has-text("Chị Lan")', tu = '.npp-km-staffrow:has-text("Anh Tú")', diem = '.npp-km-pointrow strong', giuLai = 'input[name="as-target"][value="__npp__"]';
+    for (const p of [n3, n4]) {
+      khuyenMai(p); p.on('dialog', (d) => d.accept());
+      sua(p, DS, (d) => ({ ...d, staff: ['Chị Lan', 'Anh Tú'].map((full_name, i) => ({ name: 'NV-' + (i + 1), full_name, phone: '090000000' + i, user: `nv${i}@npp.local`, active: 1, points: i ? 0 : 1, total: 0, approved: 0 })),
+        points: d.points.map((x, i) => (i ? x : { ...x, owner_kind: 'staff', owner: 'nv0@npp.local', staff: 'NV-1', staff_name: 'Chị Lan' })) }));
+      for (const [x, ra] of Object.entries({ staff_history: {}, npp_point_detail: { point: { point_name: 'Điểm 1' } }, participation_payouts: daTra, assign_points: { moved: 1 }, offboard_staff: { points: 1 },
+        payout_progress: { totals: {}, programs: [], rows: [{ participation: 'DPT-1', point_name: 'Điểm 1' }] }, update_staff: {}, set_staff_active: {}, delete_staff: {}, update_point: {}, delete_point: {}, delete_payout: {}, record_payout: {} })) gia(p, 'promo.' + x, ra);
+      gia(p, 'client.delete', {});                                 // site thử: tài khoản NPP không có quyền xoá hoá đơn
+    }
+    const viec = [
+      { man: KM, cmd: 'promo.update_staff', bao: 'Đã cập nhật nhân viên', bam: [lan, '#sm-edit', '#ev-save'], nap: DS },
+      { man: KM, cmd: 'promo.set_staff_active', bao: 'Đã tạm dừng nhân viên', bam: [lan, '#sm-toggle'], nap: DS },
+      { man: KM, cmd: 'promo.delete_staff', bao: 'Đã xoá nhân viên', bam: [tu, '#sm-del'], nap: DS },
+      { man: KM, cmd: 'promo.assign_points', bao: 'Đã chuyển 1 điểm · 0 lượt tham gia', bam: [lan, '#sm-move', giuLai, '#as-go'], con: '👤 Chị Lan', hoi: 'promo.staff_history', nap: DS },
+      { man: KM + '?t=db', cmd: 'promo.assign_points', bao: 'Đã chuyển 1 điểm · 0 lượt tham gia', bam: [diem, '#pm-assign', giuLai, '#as-go'], nap: DS },
+      { man: KM, cmd: 'promo.offboard_staff', bao: 'Đã cho nghỉ việc — đã chuyển 1 điểm · 0 lượt tham gia', bam: [lan, '#sm-off', '#ob-go'], toi: KM + '?t=db', nap: DS },
+      { man: KM + '?t=db', cmd: 'promo.update_point', bao: 'Đã cập nhật điểm bán', bam: [diem, '#pm-edit', '#pe-save'], nap: DS },
+      { man: KM + '?t=db', cmd: 'promo.delete_point', bao: 'Đã xoá điểm bán', bam: [diem, '#pm-del'], nap: DS },
+      { man: KM + '?t=tt', cmd: 'promo.record_payout', bao: 'Đã lưu trả thưởng lần 1', baoXa: 'Đã lưu trả thưởng lần 1 — Điểm 1', bam: ['.npp-pay-lrow', '[data-pay-act="edit"]', '#npp-pay-save'], con: '💰 Điểm 1', hoi: 'promo.participation_payouts', nap: TT },
+      { man: KM + '?t=tt', cmd: 'promo.delete_payout', bao: 'Đã xoá trả thưởng lần 1', bam: ['.npp-pay-lrow', '[data-pay-act="del"]'], con: '💰 Điểm 1', hoi: 'promo.participation_payouts', nap: TT },
+    ];
+    await luuCham('NPP', [n3, n4], '#/cong-no', viec);
+    // ── xoá đơn: lúc đợi có lớp che cả màn nên chỉ rời đi được bằng nút Lùi của trình duyệt ──
+    const datDon = async (p) => { await step(p, () => sang(p, '#/dat-hang')); await bxsd(p, '[data-action="inc"]').click(); await p.click('#npp-dh-cta'); await step(p, () => p.click('#npp-dh-confirm')); };
+    const xemDon = (p) => step(p, () => sang(p, '#/don-hang/' + don));
+    await Promise.all([[n3, 'hộp "Đặt hàng thành công"', datDon, '#npp-su-delete'], [n4, 'trang chi tiết đơn', xemDon, '#npp-delete']].map(async ([p, cho, mo, nut]) => {
+      await mo(p); await toasts(p); await step(p, () => p.click(nut));
+      const tai = [hash(p), await hop(p), ...await toasts(p)].join(' | ');
+      await step(p, () => sang(p, '#/cong-no')); await mo(p);
+      const g = giu(p, 'client.delete'); await p.click(nut); await den(p, g); await step(p, () => p.goBack());
+      const loi = await giaoMuon(p, g);
+      ok(tai === '#/don-hang |  | ✓ Đã xóa đơn' && hash(p) === '#/cong-no' && loi === 'hiện thông báo: ✓ Đã xóa đơn', `xoá đơn ở ${cho}: xong thì về Đơn hàng; đang xoá mà bấm Lùi thì đứng yên ở màn đã lùi về — ${tai} || ${loi}`);
+    }));
+  };
+  // ── lưu trong hộp thoại mà máy chủ trả lời chậm: quản lý ──
+  const qlLuu = async () => {
+    const p = m2, hd = { customer: 'NPP Hải Dương', customer_name: 'NPP Hải Dương' };
+    khuyenMai(p); p.on('dialog', (d) => d.accept());
+    sua(p, 'accounts.list_accounts', (d) => ({ ...d, rows: [{ ...hd, user: 'lan', full_name: 'Chị Lan', enabled: 1, has_link: 1 }], total: 1 })); sua(p, 'manager.receivables', (d) => ({ ...d, rows: [{ ...hd, debt: 1000, overdue: 0, level: 'ok' }] }));
+    gia(p, 'accounts.create_customer', (a) => ({ customer_name: a.customer_name, account: a.with_account === '1' ? { user: 'thu', login_url: 'https://npp.local/npp-login' } : null }));
+    gia(p, 'accounts.assign_customer', {}); gia(p, 'recon.export_reconciliation_bulk', 'pdf'); gia(p, 'promo_admin.participation_payouts', daTra); gia(p, 'promo_admin.delete_payout', {});
+    const viec = [
+      { man: '#/ql-tk', cmd: 'accounts.create_customer', bao: 'Đã tạo NPP Thử', bam: ['#npp-tk-newcus', ['#npp-nc-name', 'Thử'], '#npp-nc-acc', '#npp-nc-save'], nap: 'accounts.list_accounts' },
+      { man: '#/ql-tk', cmd: 'accounts.assign_customer', bao: 'Đã gán NPP cho tài khoản', bam: ['[data-act="assign"]', '.npp-pick-row:has-text("Thái Bình")'], nap: 'accounts.list_accounts' },
+      { man: '#/ql-debt', cmd: 'recon.export_reconciliation_bulk', bao: 'Đã tải biên bản đối chiếu', bam: ['[data-tab="ke"]', '#db-bulk-pdf', '#db-pdf-go'] },
+      { man: '#/ql-km', cmd: 'promo_admin.delete_payout', bao: 'Đã xoá trả thưởng lần 1', bam: ['[data-t="tt"]', '.npp-pay-lrow', '[data-pay-act="del"]'], con: '💰 Điểm 1', hoi: 'promo_admin.participation_payouts', nap: 'promo_admin.payout_progress' },
+    ];
+    await luuCham('Quản lý', [p], '#/ql-ht', viec);
+    // ── hộp báo KẾT QUẢ thì vẫn phải hiện ──
+    await step(p, () => sang(p, '#/ql-tk')); await p.click('#npp-tk-newcus'); await p.fill('#npp-nc-name', 'Thử');
+    let g = giu(p, 'accounts.create_customer'); await p.click('#npp-nc-save'); await den(p, g); await step(p, () => sang(p, '#/ql-ht')); g.giao(); await yen(p);
+    ok(await hop(p) === '🔑 Link & QR đăng nhập', 'đang tạo NPP kèm tài khoản mà sang màn khác: link đăng nhập vẫn hiện ra — ' + await hop(p)); await dongHop(p);
+    // ── Làm đơn: chọn NPP xong còn đợi danh sách mã ẩn / hiện của NPP đó thì mở hộp khác ──
+    await step(p, () => sang(p, '#/ql-ld')); await bxsd(p, '[data-action="inc"]').click(); await p.click('#npp-dh-cta');
+    g = giu(p, 'orders.staff_items'); await p.click('.npp-pick-row'); await den(p, g); await p.click('#npp-btn-season'); g.giao(); await yen(p);
+    const con = await hop(p); await dongHop(p);
+    ok(con === MUA, 'Làm đơn: vừa chọn NPP mà mở hộp khác: bảng xác nhận không bật đè lên hộp đó — ' + con);
+    // ── xoá đơn vừa lên: lớp che cả màn chặn chuột, bàn phím vẫn mở được hộp khác ──
+    await p.click('#npp-dh-cta'); await step(p, () => p.click('#npp-dh-confirm'));
+    g = giu(p, 'orders.staff_delete_order'); await p.click('#npp-ld-delete'); await den(p, g); await step(p, () => p.goBack());
+    await p.focus('#npp-btn-season'); await p.keyboard.press('Enter');
+    const loi = await giaoMuon(p, g);
+    ok(await hop(p) === MUA && loi === 'hiện thông báo: ✓ Đã xóa đơn', 'Làm đơn: đang xoá đơn vừa lên mà bấm Lùi rồi mở hộp khác: hộp đó còn nguyên — ' + loi);
+  };
+
+  // Mấy trang trên chạy kịch bản riêng; các trang kia chia nhau soát mọi màn, cùng lúc.
   [n2, ...ql].forEach(khuyenMai);
   const thu = [], xau = [];
-  await Promise.all([kich('quản lý', quanLy), kich('NPP', npp), ...[
+  await Promise.all([kich('quản lý', quanLy), kich('NPP', npp), kich('NPP lưu', nppLuu), kich('quản lý lưu', qlLuu), ...[
     [n2, ['#/', '#/dat-hang', '#/don-hang', '#/don-hang/' + don, '#/khuyen-mai', '#/thong-ke', '#/dat-hang?edit=' + don], '#/cong-no'],
     [ql[0], ['#/quan-ly', '#/ql-target', '#/ql-alert', '#/ql-debt', '#/ql-tet'], '#/ql-ht'],
     [ql[1], ['#/ql-sp', '#/ql-ds'], '#/ql-ht'],
@@ -170,6 +270,6 @@ chay(async (browser) => {
   ].map(([p, man, khac]) => kich('soát ' + man, () => soat(p, man, khac, thu, xau)))]);
   if (process.env.IN) console.log(thu.join('\n'));
   ok(thu.length > 60 && !xau.length, `soát mọi màn: ${thu.length} lần bỏ đi giữa chừng, màn đang đứng không bị đụng tới lần nào` + (xau.length ? ` — SAI ${xau.length}:\n     ` + xau.slice(0, 12).join('\n     ') : ''));
-  const errs = [...new Set([n, n2, m, ...ql].flatMap((p) => p.errs))];
+  const errs = [...new Set([n, n2, n3, n4, m, m2, ...ql].flatMap((p) => p.errs))];
   ok(!errs.length, 'không lỗi trang — ' + JSON.stringify(errs.slice(0, 4)));
 });
