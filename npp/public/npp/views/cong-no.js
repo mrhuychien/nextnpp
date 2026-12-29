@@ -192,7 +192,7 @@ function tetModal(tet) {
         : `<div class="npp-policy-card" style="border-left-color:var(--npp-success);margin-top:0;"><div class="npp-policy-icon">✅</div><div><p>Công nợ hiện tại (${formatCurrency(tet.current_balance)}) ≤ 50% tổng HĐ Tết (${formatCurrency(tet.half)}). Không cần thanh toán thêm.</p></div></div>`;
     const body = html`
         ${note}
-        <div class="npp-kpi-grid npp-mt-3">
+        <div class="npp-kpi-grid npp-kpi-tien npp-mt-3">
             <div class="npp-kpi-card"><div class="npp-kpi-label">Số đơn Tết</div><div class="npp-kpi-value">${tet.count}</div></div>
             <div class="npp-kpi-card"><div class="npp-kpi-label">Tổng giá trị HĐ</div><div class="npp-kpi-value">${formatCurrency(tet.total_amount)}</div></div>
             <div class="npp-kpi-card"><div class="npp-kpi-label">Công nợ hiện tại</div><div class="npp-kpi-value">${formatCurrency(tet.current_balance)}</div></div>

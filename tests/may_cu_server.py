@@ -140,7 +140,7 @@ def so_no(**_a):
     ky = {"total": 45000000, "invoices": HD[:3], "chot_date": ngay(-5), "due_date": ngay(-10)}
     return {"policy": {"level": "warn", "label": "Trễ hạn 2 ngày", "reward_month": "11/2026", "reward_full": 3000000, "reward_factor": 0.5, "reward_effective": 1500000, "completed": False},
             "policy_text": {"title": "Chính sách thanh toán", "lines": ["Thanh toán trong cửa sổ ngày 5–10 hàng tháng.", "Trễ hạn thì giảm thưởng."]},
-            "tet": {"active": True, "year": 2026, "count": 2, "total_amount": 80000000, "payment50": 5000000, "half": 40000000, "current_balance": 45000000, "invoices": HD[:2]},
+            "tet": {"active": True, "year": 2026, "count": 2, "total_amount": 8123456789, "payment50": 5000000, "half": 4061728394, "current_balance": 4066728394, "invoices": HD[:2]},
             "current_balance": 45000000, "transaction_count": 9, "schedule": {"this_cycle": ky, "next_cycle": ky},
             "summary": {"in_term_amount": 25000000, "in_term_count": 2, "in_term_invoices": HD[:2], "need_to_pay_amount": 20000000, "need_to_pay_count": 1, "need_to_pay_invoices": HD[2:3]},
             "ledger": [{"posting_date": ngay(i), "voucher_type": LOAI[i % 3], "voucher_no": f"CT-GOC-2026-{i:04d}", "account": "131 - Phải thu khách hàng - X", "debit": 1000000 * (i % 3 != 1),
@@ -267,7 +267,7 @@ TRANG = {
     "dashboard.summary": lambda **_a: {"outstanding_total": 45000000, "overdue_count": 2, "draft_count": 1, "shipping_count": 2, "month_count": 5, "promo_count": 2, "month_revenue": 8e7, "month_qty": 420},
     "outstanding.ledger_detail": so_no,
     "outstanding.voucher_detail": chung_tu,
-    "analytics.kpi": lambda months, **_a: {"months": int(months), "revenue": 9e7, "qty": 900, "order_count": 12, "avg_order_value": 7.5e6, "growth_pct": 8.5},
+    "analytics.kpi": lambda months, **_a: {"months": int(months), "revenue": 12345678901, "qty": 123456, "order_count": 1234, "avg_order_value": 1234567890, "growth_pct": 8.5},
     "analytics.sales_by_month": lambda **_a: DS_THANG,
     "analytics.sales_by_item_group": lambda **_a: NHOM_DS,
     "analytics.top_items": lambda **_a: SAN,

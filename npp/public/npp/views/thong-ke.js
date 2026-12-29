@@ -17,7 +17,7 @@ export async function render({ container }) {
                 <option value="12" selected>12 tháng</option>
             </select>
         </div>
-        <div class="npp-kpi-grid" id="npp-tk-kpis">
+        <div class="npp-kpi-grid npp-kpi-tien" id="npp-tk-kpis">
             <div class="npp-skeleton" style="height:90px;"></div>
             <div class="npp-skeleton" style="height:90px;"></div>
             <div class="npp-skeleton" style="height:90px;"></div>

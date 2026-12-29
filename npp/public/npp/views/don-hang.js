@@ -173,7 +173,7 @@ function drawDetail(container, inv) {
             ${renderNoteSection(inv)}
 
             ${inv.docstatus === 0 ? html`
-            <div class="npp-flex npp-gap-2 npp-mt-4">
+            <div class="npp-flex npp-gap-2 npp-mt-4 npp-dh-nut">
                 <button class="npp-btn-primary" id="npp-edit" type="button"><i class="fas fa-pen"></i> Sửa</button>
                 <button class="npp-btn-primary" id="npp-back-list" type="button"><i class="fas fa-arrow-left"></i> Quay lại</button>
                 <button class="npp-btn-danger" id="npp-delete" type="button"><i class="fas fa-trash"></i> Xóa</button>

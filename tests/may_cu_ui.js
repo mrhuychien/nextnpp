@@ -3,8 +3,8 @@
 //
 //   noi      iOS 13 – 14.4 (chưa có inset, gap của flex, aspect-ratio): hộp thoại, bàn phím số, ảnh phóng to, lớp "Đang xử lý" phủ kín
 //            màn, nằm trọn trong màn và chạm được; nền trang phủ kín; khung ảnh sản phẩm vẫn 4:3
-//   khe      … mọi màn ở 390, 320 (iPhone SE đời đầu), 1024 px (iPad ngang): hai ô liền nhau không dính nhau, không tràn ngang hơn máy
-//            mới, giờ Frappe trả về vẫn đọc được
+//   khe      … mọi màn ở 390, 320 (iPhone SE đời đầu), 1024 px (iPad ngang): hai ô liền nhau không dính nhau, không tràn ngang, giờ
+//            Frappe trả về vẫn đọc được
 //   bieudo   … không đọc được Chart.js 4: chừng đó biểu đồ vẫn vẽ ra, bằng Chart.js 3. Cần mạng (hai thư viện là bản thật ở CDN);
 //            CDN không trả lời thì bỏ qua nhóm này và nói rõ
 //   cuon     iOS 13 – 15.4: nhảy tới đâu thì chỗ đó không nằm khuất sau thanh tiêu đề; bấm Làm mới không kéo trang đi chỗ khác
@@ -202,9 +202,9 @@ const xemHop = ([selNen, selBang]) => {
         });
     }
     return { nen: hop(nen).join() === [0, 0, innerWidth, innerHeight].join(), trong: l >= 0 && t >= 0 && r <= innerWidth && b <= innerHeight && r - l > Math.min(innerWidth * 0.7, 350) && b - t > 80,
-        nut: thay.size, truot, hop: [hop(nen), [l, t, r, b]] };
+        nut: thay.size, truot, keo: bang.scrollWidth - bang.clientWidth, hop: [hop(nen), [l, t, r, b]] };
 };
-const dungHop = (k, it) => !k.loi && k.nen && k.trong && k.nut >= it && !k.truot.length;
+const dungHop = (k, it) => !k.loi && k.nen && k.trong && k.nut >= it && !k.truot.length && k.keo <= 0;
 const HOP_THOAI = ['#npp-modal-mount.npp-show', '.npp-modal-content'], DONG = '#npp-modal-close', THEM = (i) => `.npp-product-card:nth-child(${i}) [data-action="inc"]`;
 const HOP = [        // tên, tài khoản, màn, bấm gì để mở, [nền, bảng], bấm gì để đóng, ít nhất mấy nút, ít nhất mấy cặp ô
     ['Chọn giao diện theo mùa', 'npp@x', '/', ['#npp-btn-season'], HOP_THOAI, DONG, 5, 15],
@@ -216,6 +216,7 @@ const HOP = [        // tên, tài khoản, màn, bấm gì để mở, [nền, 
     ['Trả thưởng', 'npp@x', '/khuyen-mai?t=tt', ['.npp-pay-lrow:nth-of-type(6)', '[data-pay-act="edit"]'], HOP_THOAI, DONG, 7, 20],
     ['Duyệt lượt tham gia', 'ql@x', '/ql-km', ['.km-prow'], HOP_THOAI, DONG, 3, 20],
     ['Link & QR đăng nhập', 'ql@x', '/ql-tk', ['.npp-acc-row [data-act="link"]'], HOP_THOAI, DONG, 3, 100],
+    ['Chính sách Tết', 'npp@x', '/cong-no', ['#npp-cn-tet-card'], HOP_THOAI, DONG, 1, 15],
     ['Chọn NPP', 'ql@x', '/ql-ld', ['#npp-ld-pick'], HOP_THOAI, DONG, 6, 300],
 ];
 async function nhomNoi({ goc }, rong, cao) {
@@ -228,7 +229,7 @@ async function nhomNoi({ goc }, rong, cao) {
             await p.waitForSelector(sel.join(' ')).catch(() => {});
             await ngu(400);                                 // hộp thoại trượt vào xong mới đo
             let k = await p.evaluate(xemHop, sel);
-            ok(dungHop(k, it), `${tag} "${ten}": nền phủ kín, bảng nằm trọn trong màn hình, chạm được`, J(k));
+            ok(dungHop(k, it), `${tag} "${ten}": nền phủ kín, bảng nằm trọn trong màn hình, chạm được, không phải kéo ngang`, J(k));
             k = await p.evaluate(doKhe);
             ok(!k.dinh.length && k.cap >= itCap, `${tag} … các ô không dính nhau`, J(k));
             await bam(p, [dong]);
@@ -301,18 +302,13 @@ async function nhomKhe({ goc }) {
             if (chu.length < 150) it.push(`${ten}: ${chu}`);
             if (loi.length || hu) loiJs.push(`${ten}: ${loi.join(' | ')} ${hu}`);
             if (GIO_THO.test(chu)) gio.push(`${ten}: ${GIO_THO.exec(chu)[0]}`);
+            if (k.tran > 0) tran[ten] = k.tran;
             await ctx.close();
-            if (k.tran <= 0) continue;
-            const moi = await mo(goc, m, { rong, u, cu: false });        // tràn: có phải máy mới cũng tràn đúng chừng đó
-            await bam(moi.p, mon);
-            const t = await moi.p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-            if (k.tran > t + 1) tran[ten] = [k.tran, t];
-            await moi.ctx.close();
         }
     }));
     ok(cap > 6000 && !Object.keys(dinh).length, `${tag} ${MAN.length} màn × ba cỡ máy, ${cap} cặp ô liền nhau: không cặp nào dính nhau`, J([cap, dinh]));
     ok(!it.length && !loiJs.length, `${tag} … màn nào cũng vẽ ra đủ khối để đo, không lỗi JS`, J([it, loiJs]));
-    ok(!Object.keys(tran).length, `${tag} … không màn nào tràn ngang hơn máy mới`, J(tran));
+    ok(!Object.keys(tran).length, `${tag} … không màn nào tràn ngang`, J(tran));
     ok(!gio.length, `${tag} … giờ Frappe trả về ("ngày giờ" cách nhau bằng dấu cách) vẫn hiện thành ngày tháng`, J(gio));
 }
 

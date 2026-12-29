@@ -119,14 +119,17 @@ npp/
   - Giờ Frappe trả về (`2026-01-31 08:30:15.123`) hiện đúng thành ngày tháng; bấm chuyển trang, làm mới thì chỗ cần xem không
     nằm khuất sau thanh tiêu đề (`shell.js`, mục 1b).
   - Bàn phím số vừa cả màn iPhone SE đời đầu và khi cầm ngang máy (trước đây mất tên hàng và nút ✕, máy nào cũng vậy).
+  - iPhone SE đời đầu (màn 320px): biểu đồ, thẻ số tiền tới hàng chục tỷ, ô lọc và ba nút của đơn nháp ở Đơn hàng, hộp *Chính
+    sách Tết* đều vừa màn, trang không lắc ngang.
   - Máy dưới iOS 13.4 không đọc được mã của portal: trang nói đúng lý do.
 - **Khi viết thêm mã**:
   - import luôn **tương đối** (`'../lib/dom.js'`), không gắn `?v=`: gắn là một module chạy thành hai bản.
   - Đừng dời tệp khỏi `npp/public/npp`: tab mở từ trước lần cập nhật còn xin tệp ở `/assets/npp/npp/…`. Bản đồ và mã QR
     (`vendor/`) vẫn nằm ở đó vì CSS của Leaflet kéo theo ảnh.
+  - Lưới viết `minmax(0, 1fr)` thay cho `1fr`: `1fr` giãn theo số tiền dài, ô ngày, biểu đồ bên trong và đẩy trang rộng quá màn.
   - Khung flex mới có `gap` (kể cả viết trong `style="…"` của JS), ô mới có `aspect-ratio` thì thêm phần thay thế ở cuối
     `shell.css`; `tests/may_cu_check.py` nêu tên chỗ nào còn thiếu.
-- **Kiểm** (không cần bench): đã thử phá 78 kiểu, kiểu nào cũng làm bộ kiểm đỏ.
+- **Kiểm** (không cần bench): đã thử phá 85 kiểu, kiểu nào cũng làm bộ kiểm đỏ.
   ```bash
   python3 -B tests/may_cu_check.py                     # CSS, JS, import, phiên bản trong đường dẫn (renderer thật)
   NODE_PATH=$(npm root -g) node tests/may_cu_ui.js     # trong Chromium: cập nhật rồi mở lại, hộp thoại, khe giữa các ô, biểu đồ

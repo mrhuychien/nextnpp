@@ -496,7 +496,7 @@
 .npp-dash-debt .npp-dash-value { color: var(--npp-danger); }
 
 /* ─── Công nợ (self-view nâng cấp) ─── */
-.npp-kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1rem; }
+.npp-kpi-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; margin-top: 1rem; }
 .npp-kpi-card {
     background: var(--npp-surface);
     border: 1px solid var(--npp-border);
@@ -507,6 +507,7 @@
 .npp-kpi-value { font-size: 1.35rem; font-weight: 800; margin-top: 4px; color: var(--npp-text); }
 .npp-kpi-value.warning { color: var(--npp-warning); }
 .npp-kpi-value.danger { color: var(--npp-danger); }
+.npp-kpi-tien .npp-kpi-value { font-size: clamp(0.85rem, 4.4vw, 1.35rem); }     /* số tiền viết đủ, tới hàng chục tỷ, vẫn nằm trong thẻ */
 .npp-kpi-sub { font-size: 0.72rem; color: var(--npp-text-2); margin-top: 2px; }
 .npp-policy-card {
     display: flex; gap: 0.75rem; align-items: flex-start;
@@ -526,8 +527,8 @@
 .npp-cn-clickable:hover { text-decoration-style: solid; }
 
 /* ─── Quản lý kênh (dashboard) ─── */
-.npp-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-@media (max-width: 767px) { .npp-grid-2 { grid-template-columns: 1fr; } }
+.npp-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }   /* minmax: biểu đồ co theo cột */
+@media (max-width: 767px) { .npp-grid-2 { grid-template-columns: minmax(0, 1fr); } }
 .npp-ql-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .npp-ql-filters select {
     padding: 8px 10px; border-radius: 10px; border: 1px solid var(--npp-border);
@@ -710,12 +711,13 @@
 /* ─── Đơn hàng view ─── */
 .npp-dh-list-filters {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.5rem;
     margin-bottom: 0.75rem;
 }
 .npp-dh-list-filters select { grid-column: 1 / -1; }
 .npp-dh-list-filters select, .npp-dh-list-filters input {
+    width: 100%; min-width: 0; box-sizing: border-box;
     padding: 0.625rem 0.875rem;
     border: 1px solid var(--npp-border);
     border-radius: var(--npp-radius-sm);
@@ -752,6 +754,8 @@
     flex: 1;
     display: flex; align-items: center; justify-content: center; gap: 0.5rem;
 }
+
+@media (max-width: 359px) { .npp-dh-nut > button { padding-left: 0.5rem; padding-right: 0.5rem; } }     /* ba nút của đơn nháp vừa một hàng */
 
 /* ─── Detail list (key/value) ─── */
 .npp-detail-list {
@@ -822,6 +826,7 @@
 
 /* ─── Thống kê view ─── */
 .npp-chart-wrap { position: relative; height: 240px; margin-top: 0.75rem; }
+.npp-chart-wrap canvas { max-width: 100%; }        /* thư viện chưa về thì khung vẽ rộng sẵn 300px */
 @media (min-width: 768px) {
     .npp-chart-wrap { height: 300px; }
 }
