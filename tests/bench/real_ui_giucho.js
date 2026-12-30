@@ -1,5 +1,5 @@
 // Trình duyệt THẬT + server Frappe THẬT: lưu / duyệt MỘT dòng thì chỗ đang làm dở phải còn nguyên.
-// Từng có: (1) Mục tiêu: bấm Lưu ở một NPP thì số đang gõ ở các NPP khác mất, không báo gì; (2) Khuyến mại (quản lý):
+// Từng có: (1) Mục tiêu: bấm Lưu ở một NPP, hoặc đổi kỳ đang xem, thì số đang gõ mất, không báo gì; (2) Khuyến mại (quản lý):
 // duyệt / từ chối từ trong một chương trình thì bị đưa sang danh sách "Cần duyệt", tab đang sáng vẫn là "Chương trình".
 //   node real_ui_giucho.js [http://127.0.0.1:8000]      (chạy reset.sh trước)
 const { ok, mk, giu, den, hong, khuyenMai, yen, step, open, sang, text, toasts, hop, hash, api, kich, chay } = require('./ui_chung.js');
@@ -38,6 +38,14 @@ async function mucTieu(p) {
   ok(ra === '90.000.000,89.000.000 · ℹ Đã làm mới dữ liệu', 'rồi Làm mới: ô đã lưu theo số máy chủ (người khác vừa đổi), ô chưa lưu vẫn giữ — ' + ra);
   thoi = hong(p, 'manager.targets', LOI); await lamMoi(); thoi(); ra = [await man(), await toasts(p)].join(' · ');
   ok(ra === `90.000.000,89.000.000 · ✕ Chưa làm mới được dữ liệu: ${LOI}`, 'Làm mới hỏng: bảng và số đang gõ còn nguyên — ' + ra);
+
+  // Đổi kỳ: mục tiêu là số theo THÁNG, không theo kỳ đang xem → số chưa lưu đi theo sang bảng của kỳ mới
+  const doiKy = async (ky) => { await p.focus('#npp-tg-period'); return await step(p, () => p.selectOption('#npp-tg-period', ky)) + ' ' + p.calls.at(-1)?.args.months; };
+  await o(A).fill('95 tr'); ra = [await doiKy('3'), await man(), await may()].join(' · ');
+  ok(ra === 'manager.targets 3 · 95.000.000,89.000.000 · 90000000,70000000', 'gõ số, chưa lưu mà đổi sang "3 tháng": bảng theo kỳ mới, số đang gõ còn nguyên, máy chủ chưa đổi gì — ' + ra);
+  thoi = hong(p, 'manager.targets', LOI); await doiKy('12'); thoi();
+  ra = (await text(p, '#npp-tg-table')).replace(/\s+/g, ' ').trim(); await doiKy('1'); ra += ' · ' + await man();
+  ok(ra === `⚠️ ${LOI} · 95.000.000,89.000.000`, 'đổi kỳ mà máy chủ hỏng: nêu lỗi, không để bảng kỳ cũ dưới ô chọn kỳ mới; chọn lại thì số đang gõ vẫn còn — ' + ra);
 
   // Ô mới bấm vào, chưa gõ gì
   await datMay(10e6, 20e6); await open(p, '#/ql-target'); await o(B).click();
