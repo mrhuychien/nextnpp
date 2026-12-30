@@ -24,7 +24,7 @@ node <nextnpp>/tests/bench/real_ui_roiman.js           # trình duyệt: rời m
 <cusnext>/tests/bench/reset.sh <db_name>
 node <nextnpp>/tests/bench/real_ui_lammoi.js           # trình duyệt: nút Làm mới hỏi lại đúng màn, giữ giỏ / ô đang gõ (soát mọi màn)
 <cusnext>/tests/bench/reset.sh <db_name>
-node <nextnpp>/tests/bench/real_ui_giucho.js           # trình duyệt: lưu 1 mục tiêu, duyệt 1 lượt khuyến mại → chỗ đang làm dở còn nguyên
+node <nextnpp>/tests/bench/real_ui_giucho.js           # trình duyệt: lưu 1 mục tiêu, đổi kỳ, duyệt 1 lượt khuyến mại → chỗ đang làm dở còn nguyên
 ```
 
 `ui_chung.js` là đồ nghề chung của ba bài cuối (giữ lại / sửa / làm hỏng một lượt gọi API). Ba bài đó không cần app
